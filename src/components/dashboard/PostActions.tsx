@@ -13,6 +13,7 @@ export function PostActions({
   slug,
   canView,
   isFeatured = false,
+  isTrashed = false,
   className = "",
   redirectAfterDelete,
 }: {
@@ -20,6 +21,7 @@ export function PostActions({
   slug: string;
   canView: boolean;
   isFeatured?: boolean;
+  isTrashed?: boolean;
   className?: string;
   redirectAfterDelete?: string;
 }) {
@@ -31,6 +33,8 @@ export function PostActions({
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [deleteStatus, setDeleteStatus] = useState<DeleteStatus>("idle");
   const [deleteMessage, setDeleteMessage] = useState("");
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState("");
 
   function openDeleteConfirm() {
     setDeleteStatus("idle");
@@ -52,20 +56,20 @@ export function PostActions({
 
     const response = await fetch(`/api/admin/posts/${postId}`, {
       method: "DELETE",
-    });
+    }).catch(() => null);
     setIsDeleting(false);
 
-    if (!response.ok) {
-      const result = (await response.json().catch(() => null)) as {
+    if (!response?.ok) {
+      const result = (await response?.json().catch(() => null)) as {
         error?: string;
       } | null;
       setDeleteStatus("error");
-      setDeleteMessage(result?.error ?? "Không thể xóa bài viết.");
+      setDeleteMessage(result?.error ?? "Không thể chuyển bài viết vào thùng rác.");
       return;
     }
 
     setDeleteStatus("success");
-    setDeleteMessage("Đã xóa bài viết thành công.");
+    setDeleteMessage("Đã chuyển bài viết vào thùng rác.");
 
     window.setTimeout(() => {
       if (redirectAfterDelete) {
@@ -73,6 +77,42 @@ export function PostActions({
       }
       router.refresh();
     }, 1400);
+  }
+
+  async function handleRestore() {
+    if (isRestoring) return;
+    setIsRestoring(true);
+    setRestoreMessage("");
+    try {
+      const response = await fetch(`/api/admin/posts/${postId}`, { method: "POST" });
+      if (!response.ok) {
+        const result = (await response.json().catch(() => null)) as { error?: string } | null;
+        setRestoreMessage(result?.error ?? "Không thể khôi phục bài viết.");
+        setIsRestoring(false);
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setRestoreMessage("Không thể khôi phục bài viết. Vui lòng thử lại.");
+      setIsRestoring(false);
+    }
+  }
+
+  if (isTrashed) {
+    return (
+      <div className={`flex flex-col items-end gap-2 ${className}`}>
+        <button
+          type="button"
+          onClick={() => void handleRestore()}
+          disabled={isRestoring}
+          className="rounded-lg border border-sage-100 bg-sage-50 px-3 py-1.5 text-xs font-medium text-[#64806f] transition-colors hover:bg-white disabled:opacity-60"
+        >
+          {isRestoring ? "Đang khôi phục..." : "Khôi phục về bản nháp"}
+        </button>
+        {restoreMessage && <p role="alert" className="text-xs text-rose-700">{restoreMessage}</p>}
+      </div>
+    );
   }
 
   async function handleToggleFeatured() {
@@ -111,11 +151,11 @@ export function PostActions({
         ? "error"
         : "danger";
   const dialogTitle =
-    deleteStatus === "success" ? "Đã xóa bài viết" : "Xác nhận xóa bài viết";
+    deleteStatus === "success" ? "Đã chuyển vào thùng rác" : "Chuyển bài viết vào thùng rác";
   const dialogDescription =
     deleteStatus === "success"
       ? "Danh sách bài viết đang được cập nhật."
-      : "Bài viết sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.";
+      : "Bài viết sẽ không còn hiển thị trên blog. Bạn có thể khôi phục về bản nháp từ thùng rác.";
   const dialogActions =
     deleteStatus === "success"
       ? [
@@ -134,10 +174,10 @@ export function PostActions({
           },
           {
             label: isDeleting
-              ? "Đang xóa..."
+              ? "Đang chuyển..."
               : deleteStatus === "error"
-                ? "Thử xóa lại"
-                : "Xóa bài viết",
+                ? "Thử lại"
+                : "Chuyển vào thùng rác",
             type: "submit" as const,
             disabled: isDeleting,
             variant: "danger" as const,
@@ -183,7 +223,7 @@ export function PostActions({
           disabled={isDeleting}
           className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-1.5 text-xs font-medium text-[#be123c] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isDeleting ? "Đang xóa" : "Xóa"}
+          {isDeleting ? "Đang chuyển" : "Xóa"}
         </button>
       </div>
       {featuredMessage && (

@@ -1,7 +1,7 @@
 import { BLOG_CATEGORIES, getBlogCategoryLabel } from "@/constants/categories";
 import { createClient } from "@/lib/supabase/server";
 
-type PostStatus = "draft" | "scheduled" | "published";
+type PostStatus = "draft" | "scheduled" | "published" | "trashed";
 
 export type PostCategory = "Yoga" | "Tài chính" | "Parenting" | "Cuộc sống";
 
@@ -167,6 +167,7 @@ export async function getCategoryOptions() {
 export async function getAdminPosts(options?: {
   limit?: number;
   offset?: number;
+  trashedOnly?: boolean;
 }) {
   const supabase = createClient();
 
@@ -176,6 +177,10 @@ export async function getAdminPosts(options?: {
       "id,title,slug,summary,content,thumbnail_url,published_at,created_at,status,tags,allow_comments,is_featured,featured_at,categories(name,slug)",
     )
     .order("created_at", { ascending: false });
+
+  query = options?.trashedOnly
+    ? query.eq("status", "trashed")
+    : query.or("status.neq.trashed,status.is.null");
 
   if (options?.limit && typeof options.offset === "number") {
     query = query.range(options.offset, options.offset + options.limit - 1);
@@ -297,6 +302,7 @@ function formatDateTime(value: string | null) {
 }
 
 function getEffectiveStatus(status: string | null | undefined): PostStatus {
+  if (status === "trashed") return "trashed";
   if (status === "scheduled") return "scheduled";
   if (status === "published") return "published";
   return "draft";

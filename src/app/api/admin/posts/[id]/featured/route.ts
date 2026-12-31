@@ -42,6 +42,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     .from("posts")
     .select("id,slug,is_featured,featured_at,categories(slug)")
     .eq(isUuid(id) ? "id" : "slug", id)
+    .or("status.neq.trashed,status.is.null")
     .maybeSingle();
 
   if (currentPostError) {
@@ -73,6 +74,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       featured_at: featuredAt,
     })
     .eq("id", post.id)
+    .or("status.neq.trashed,status.is.null")
     .select("id,slug,is_featured,featured_at")
     .single();
 
