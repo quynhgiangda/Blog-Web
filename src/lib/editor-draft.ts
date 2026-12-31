@@ -5,6 +5,8 @@ import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categori
 export type DraftSnapshot = {
   title: string;
   excerpt: string;
+  seoTitle?: string;
+  seoDescription?: string;
   content: JSONContent;
   category: BlogCategorySlug;
   tags: string[];
@@ -64,7 +66,13 @@ export function parseStoredDraft(raw: string): StoredDraft | null {
       !(data.coverId === null || typeof data.coverId === "string") ||
       ![null, "pending", "attached"].includes(data.coverStatus)
     ) return null;
-    return { ...value, data: { ...data, content: recoverableContent(data.content) } };
+    // Older browser recovery copies do not yet contain the SEO fields.
+    return { ...value, data: {
+      ...data,
+      seoTitle: typeof data.seoTitle === "string" ? data.seoTitle : undefined,
+      seoDescription: typeof data.seoDescription === "string" ? data.seoDescription : undefined,
+      content: recoverableContent(data.content),
+    } };
   } catch {
     return null;
   }

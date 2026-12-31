@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categories";
 import { createClient } from "@/lib/supabase/server";
+import { getSeoColumnUpdates, validateSeoFields } from "@/lib/post-seo";
 import {
   hasUnresolvedImageSources,
   syncPostAssetsForPost,
@@ -13,6 +14,8 @@ type PublishMode = "draft" | "scheduled" | "published";
 type UpdatePostPayload = {
   title?: string;
   excerpt?: string;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   content?: string;
   category?: BlogCategorySlug;
   publishMode?: PublishMode;
@@ -41,7 +44,7 @@ export async function GET(_request: Request, context: RouteContext) {
   const { data: post, error } = await auth.supabase
     .from("posts")
     .select(
-      "id,title,slug,summary,content,content_json,published_at,status,thumbnail_url,tags,allow_comments,is_featured,featured_at,categories(slug)",
+      "id,title,slug,summary,seo_title,seo_description,content,content_json,published_at,status,thumbnail_url,tags,allow_comments,is_featured,featured_at,categories(slug)",
     )
     .eq(isUuid(id) ? "id" : "slug", id)
     .or("status.neq.trashed,status.is.null")
@@ -136,6 +139,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       content: payload.content!.trim(),
       content_json: payload.contentJson ?? null,
       summary: payload.excerpt!.trim(),
+      ...getSeoColumnUpdates(payload),
       category_id: category.id,
       thumbnail_url: thumbnailUrl,
       tags,
@@ -302,6 +306,8 @@ async function requireAdmin() {
 
 function validatePayload(payload: UpdatePostPayload | null) {
   if (!payload) return "Dữ liệu không hợp lệ.";
+  const seoError = validateSeoFields(payload);
+  if (seoError) return seoError;
   if (!payload.title?.trim()) return "Vui lòng nhập tiêu đề bài viết.";
   if (!payload.excerpt?.trim()) return "Vui lòng nhập tóm tắt bài viết.";
   if (!payload.content?.trim()) return "Vui lòng nhập nội dung bài viết.";

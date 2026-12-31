@@ -10,6 +10,7 @@ import { RichPostContent } from "@/components/blog/RichPostContent";
 import { PostActions } from "@/components/dashboard/PostActions";
 import { SubscribeForm } from "@/components/forms/SubscribeForm";
 import { createClient } from "@/lib/supabase/server";
+import { resolvePostSeo } from "@/lib/post-seo";
 
 type PostDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -29,9 +30,12 @@ export async function generateMetadata({
     };
   }
 
+  const seo = resolvePostSeo(post);
   return {
-    title: `${post.title} | Becoming Blooming`,
-    description: post.excerpt,
+    title: seo.title,
+    description: seo.description,
+    openGraph: { title: seo.title, description: seo.description, type: "article", siteName: "Becoming Blooming" },
+    twitter: { card: "summary", title: seo.title, description: seo.description },
   };
 }
 

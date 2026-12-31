@@ -22,6 +22,7 @@ import {
   MessageCircle,
   Pin,
   Quote,
+  Search,
   Type,
   Underline as UnderlineIcon,
 } from "lucide-react";
@@ -44,6 +45,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { NodeSelection } from "@tiptap/pm/state";
 import { EditorImage, readSelectedImage, updateSelectedImage, type ImageAttributePatch } from "@/lib/editor-image";
 import type { ImageAlignment } from "@/lib/article-image";
+import { resolvePostSeo, SEO_TITLE_MAX_LENGTH, SEO_DESCRIPTION_MAX_LENGTH, SEO_TITLE_SUGGESTED_LENGTH, SEO_DESCRIPTION_SUGGESTED_LENGTH } from "@/lib/post-seo";
 import TiptapLink from "@tiptap/extension-link";
 import { X } from "lucide-react";
 import { RichPostContent } from "@/components/blog/RichPostContent";
@@ -111,6 +113,7 @@ const defaultSidebarOpen: Record<string, boolean> = {
   cover: false,
   category: false,
   options: false,
+  seo: false,
 };
 const editorPageBackground =
   // "bg-[radial-gradient(circle_at_top_left,rgba(252,228,230,0.78),transparent_28%),radial-gradient(circle_at_78%_18%,rgba(209,231,221,0.56),transparent_32%),linear-gradient(180deg,#fdfbf6_0%,#f8f1e7_50%,#fcfaf6_100%)]";
@@ -263,6 +266,7 @@ function SidebarSection({
       <button
         type="button"
         onClick={() => onToggle(id)}
+        aria-expanded={Boolean(open)}
         className="flex w-full items-center justify-between px-5 py-4 text-left"
       >
         <div className="flex items-center gap-2.5">
@@ -278,6 +282,7 @@ function SidebarSection({
         </span>
       </button>
       <div
+        inert={!open}
         className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[var(--ease-out-soft)] ${
           open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
         }`}
@@ -323,6 +328,8 @@ function WritePageContent() {
 
   const [title, setTitle] = useState("");
   const [excerpt, setExcerpt] = useState("");
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDescription, setSeoDescription] = useState("");
   const [publishMode, setPublishMode] = useState<PublishMode>("draft");
   const [scheduledAt, setScheduledAt] = useState("");
   const [coverImage, setCoverImage] = useState<string | null>(null);
@@ -445,6 +452,8 @@ function WritePageContent() {
             id: string;
             title: string;
             summary: string | null;
+            seo_title?: string | null;
+            seo_description?: string | null;
             content: string | null;
             content_json?: unknown;
             thumbnail_url: string | null;
@@ -480,6 +489,8 @@ function WritePageContent() {
         setEditingPostId(post.id);
         setTitle(post.title);
         setExcerpt(post.summary ?? "");
+        setSeoTitle(post.seo_title ?? "");
+        setSeoDescription(post.seo_description ?? "");
         setCategory(postCategory?.slug ?? categoryOptions[0].value);
         setPublishMode(post.status ?? "draft");
         setScheduledAt(toDatetimeLocalValue(post.published_at));
@@ -559,7 +570,7 @@ function WritePageContent() {
   const autosave = useDraftRecovery(
     canOpenDraft ? draftKey(adminId, editSlug) : null,
     {
-      title, excerpt, content: recoverableContent(documentJson), category, tags, tagInput,
+      title, excerpt, seoTitle, seoDescription, content: recoverableContent(documentJson), category, tags, tagInput,
       publishMode, scheduledAt,
       coverUrl: coverPublicUrl, coverId: coverAssetId, coverStatus: coverAssetStatus,
       coverPath: coverStoragePath, coverName: coverFileName,
@@ -577,6 +588,8 @@ function WritePageContent() {
       setWordCount(countWords(editor.getText()));
       setTitle(recovered.title);
       setExcerpt(recovered.excerpt);
+      if (typeof recovered.seoTitle === "string") setSeoTitle(recovered.seoTitle);
+      if (typeof recovered.seoDescription === "string") setSeoDescription(recovered.seoDescription);
       setCategory(recovered.category);
       setTags(recovered.tags);
       setTagInput(recovered.tagInput);
@@ -670,6 +683,8 @@ function WritePageContent() {
     setEditingPostId(null);
     setTitle("");
     setExcerpt("");
+    setSeoTitle("");
+    setSeoDescription("");
     setPublishMode("draft");
     setScheduledAt("");
     setCoverImage(null);
@@ -943,6 +958,8 @@ function WritePageContent() {
         body: JSON.stringify({
           title,
           excerpt,
+          seoTitle,
+          seoDescription,
           content: plainContent,
           contentJson,
           category,
@@ -1081,6 +1098,7 @@ function WritePageContent() {
     );
   }
 
+  const seoPreview = resolvePostSeo({ title, excerpt, seoTitle, seoDescription });
   const isSubscriberEmailEnabled = !editingPostId && publishMode !== "draft";
   const visibleToggleMeta = toggleMeta.filter(
     ({ key }) => key !== "emailSubscribers" || !editingPostId,
@@ -1721,6 +1739,54 @@ function WritePageContent() {
                     </button>
                   );
                 })}
+              </div>
+            </SidebarSection>
+
+            <SidebarSection
+              id="seo"
+              icon={Search}
+              title="SEO bài viết"
+              iconColor="text-sage-300"
+              open={sidebarOpen.seo}
+              onToggle={toggleSidebar}
+            >
+              <div className="space-y-4">
+                <p className="text-xs leading-5 text-[#7a5a55]">Để trống để dùng tiêu đề và tóm tắt của bài viết.</p>
+                <label className="block text-sm font-medium text-[#6f5a5a]">
+                  Tiêu đề SEO
+                  <input
+                    type="text"
+                    maxLength={SEO_TITLE_MAX_LENGTH}
+                    value={seoTitle}
+                    onChange={(event) => setSeoTitle(event.target.value)}
+                    placeholder="Tiêu đề trên công cụ tìm kiếm"
+                    className="mt-2 block w-full rounded-xl border border-rose-100 bg-white px-3 py-2.5 text-sm text-[#3a312f] placeholder:text-[#c4b5b1] focus-visible:outline-sage-500"
+                  />
+                  <span className={`mt-1 block text-xs ${seoPreview.title.length > SEO_TITLE_SUGGESTED_LENGTH ? "text-[#b07844]" : "text-[#64806f]"}`}>
+                    {seoPreview.title.length} ký tự · Gợi ý tối đa {SEO_TITLE_SUGGESTED_LENGTH}
+                  </span>
+                </label>
+                <label className="block text-sm font-medium text-[#6f5a5a]">
+                  Mô tả SEO
+                  <textarea
+                    value={seoDescription}
+                    maxLength={SEO_DESCRIPTION_MAX_LENGTH}
+                    rows={4}
+                    onChange={(event) => setSeoDescription(event.target.value)}
+                    placeholder="Mô tả ngắn, hấp dẫn nội dung bài viết"
+                    className="mt-2 block w-full resize-y rounded-xl border border-rose-100 bg-white px-3 py-2.5 text-sm text-[#3a312f] placeholder:text-[#c4b5b1] focus-visible:outline-sage-500"
+                  />
+                  <span className={`mt-1 block text-xs ${seoPreview.description.length > SEO_DESCRIPTION_SUGGESTED_LENGTH ? "text-[#b07844]" : "text-[#64806f]"}`}>
+                    {seoPreview.description.length} ký tự · Gợi ý tối đa {SEO_DESCRIPTION_SUGGESTED_LENGTH}
+                  </span>
+                </label>
+                <div className="rounded-xl border border-[#e6eae2] bg-white p-3">
+                  <p className="text-xs font-semibold text-[#64806f]">Mô phỏng kết quả tìm kiếm</p>
+                  <p className="mt-3 break-all text-xs text-[#6b6b6b]">becomingblooming.com.vn</p>
+                  <p className="mt-1 break-words font-medium leading-5 text-[#315791]">{seoPreview.title}</p>
+                  <p className="mt-1 break-words text-xs leading-5 text-[#625b58]">{seoPreview.description || "Chưa có mô tả."}</p>
+                  <p className="mt-2 text-[11px] leading-4 text-[#8a7474]">Kết quả thực tế có thể được Google hiển thị khác.</p>
+                </div>
               </div>
             </SidebarSection>
           </aside>
