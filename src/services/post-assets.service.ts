@@ -164,27 +164,35 @@ export async function deletePostAssetsForPost(
   return { error: null };
 }
 
-export async function deletePostAssetById(
+// Editor cleanup may run after a browser recovery or from another tab.
+// Delete only an asset that is still pending and owned by this editor.
+export async function deletePendingPostAssetById(
   supabase: SupabaseServerClient,
   assetId: string,
+  userId: string,
 ) {
   const { data, error } = await supabase
     .from("post_assets")
-    .select("id,post_id,kind,storage_path,public_url,status,created_by,created_at")
+    .delete()
     .eq("id", assetId)
+    .eq("status", "pending")
+    .eq("created_by", userId)
+    .select("storage_path")
     .maybeSingle();
 
   if (error) {
-    console.error("[post.assets.get]", error);
+    console.error("[post.assets.pending.delete]", error);
     return { error };
   }
 
-  if (!data) {
-    return { error: null };
-  }
+  if (!data?.storage_path) return { error: null };
 
-  await deletePostAssetsByRows(supabase, [data as PostAssetRow]);
-  return { error: null };
+  const { error: storageError } = await supabase.storage
+    .from(POST_MEDIA_BUCKET)
+    .remove([data.storage_path]);
+
+  if (storageError) console.error("[post.assets.pending.storage]", storageError);
+  return { error: storageError };
 }
 
 async function deletePostAssetsByRows(

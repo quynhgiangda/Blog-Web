@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { deletePostAssetById } from "@/services/post-assets.service";
+import { deletePendingPostAssetById } from "@/services/post-assets.service";
 
 type RouteContext = {
   params: Promise<{ assetId: string }>;
@@ -15,7 +15,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: "Asset khong hop le." }, { status: 400 });
   }
 
-  const result = await deletePostAssetById(auth.supabase, assetId);
+  const result = await deletePendingPostAssetById(auth.supabase, assetId, auth.user.id);
   if (result.error) {
     return NextResponse.json(
       { error: "Khong the xoa anh." },
@@ -36,6 +36,7 @@ async function requireAdmin() {
   if (userError || !user) {
     return {
       supabase,
+      user: null,
       error: NextResponse.json({ error: "Vui long dang nhap." }, { status: 401 }),
     };
   }
@@ -50,6 +51,7 @@ async function requireAdmin() {
     console.error("[admin.uploads.delete.auth]", profileError);
     return {
       supabase,
+      user: null,
       error: NextResponse.json(
         { error: "Khong the kiem tra quyen admin." },
         { status: 500 },
@@ -60,6 +62,7 @@ async function requireAdmin() {
   if (profile?.app_role !== "admin") {
     return {
       supabase,
+      user: null,
       error: NextResponse.json(
         { error: "Chi admin moi duoc xoa anh." },
         { status: 403 },
@@ -67,7 +70,7 @@ async function requireAdmin() {
     };
   }
 
-  return { supabase, error: null };
+  return { supabase, user, error: null };
 }
 
 function isUuid(value: string) {
