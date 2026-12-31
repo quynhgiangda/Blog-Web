@@ -51,6 +51,8 @@ import { X } from "lucide-react";
 import { RichPostContent } from "@/components/blog/RichPostContent";
 import type { BlogCategorySlug } from "@/constants/categories";
 import { useCategoryOptions } from "@/lib/use-category-options";
+import { MAX_POST_TAGS, TAG_MAX_LENGTH, TAGS_UPDATED_EVENT, normalizeTag, suggestTags, validTagName } from "@/lib/tag-catalog";
+import { useTagOptions } from "@/lib/use-tag-options";
 import { createClient } from "@/lib/supabase/client";
 import CustomSelect from "@/components/ui/CustomSelect";
 
@@ -350,9 +352,12 @@ function WritePageContent() {
   const category = chosenCategory ?? categoryOptions[0]?.value ?? "";
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
+  const [tagNotice, setTagNotice] = useState("");
   const [authState, setAuthState] = useState<"loading" | "admin" | "forbidden">(
     "loading",
   );
+  const { options: tagOptions, error: tagOptionsError } = useTagOptions(authState === "admin");
+  const suggestedTags = suggestTags(tagOptions, tags, tagInput);
   const [notice, setNotice] = useState<NoticeState>(null);
   const [isSaving, setIsSaving] = useState<SaveIntent | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -699,6 +704,7 @@ function WritePageContent() {
     setWordCount(0);
     setCategory(null);
     setTagInput("");
+    setTagNotice("");
     setTags([]);
     setToggles(defaultToggles);
     setSidebarOpen(defaultSidebarOpen);
@@ -897,12 +903,17 @@ function WritePageContent() {
     return removed;
   }
 
-  function handleTagSubmit() {
-    const nextTag = tagInput.trim().toLowerCase();
-    if (!nextTag || tags.includes(nextTag)) return;
+  function addTag(value: string) {
+    const nextTag = normalizeTag(value);
+    if (!validTagName(nextTag)) { setTagNotice("Tên tag phải có từ 1 đến 80 ký tự."); return; }
+    if (tags.map(normalizeTag).includes(nextTag)) { setTagNotice("Tag này đã có trong bài viết."); return; }
+    if (tags.length >= MAX_POST_TAGS) { setTagNotice("Mỗi bài viết có tối đa 12 tags."); return; }
     setTags((current) => [...current, nextTag]);
     setTagInput("");
+    setTagNotice("");
   }
+
+  function handleTagSubmit() { if (tagInput.trim()) addTag(tagInput); }
 
   function handleTagKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Enter") return;
@@ -1027,6 +1038,7 @@ function WritePageContent() {
 
     autosave.clearAfterSave();
     resetEditorForm();
+    window.dispatchEvent(new Event(TAGS_UPDATED_EVENT));
     setNotice(successNotice);
 
     if (result.post.status === "published") {
@@ -1686,7 +1698,7 @@ function WritePageContent() {
                     {tag}
                     <button
                       type="button"
-                      onClick={() => setTags((c) => c.filter((t) => t !== tag))}
+                      onClick={() => { setTags((c) => c.filter((t) => t !== tag)); setTagNotice(""); }}
                       aria-label={`Xóa ${tag}`}
                     >
                       <X className="h-3 w-3" />
@@ -1697,7 +1709,9 @@ function WritePageContent() {
               <div className="mt-2 flex gap-2">
                 <input
                   value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
+                  onChange={(e) => { setTagInput(e.target.value); setTagNotice(""); }}
+                  maxLength={TAG_MAX_LENGTH}
+                  aria-label="Thêm tag"
                   onKeyDown={handleTagKeyDown}
                   placeholder="Thêm tag, nhấn Enter..."
                   className="w-full rounded-[14px] border border-transparent bg-[#2f2d2b] px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/35"
@@ -1709,6 +1723,22 @@ function WritePageContent() {
                 >
                   +
                 </button>
+              </div>
+              {tagNotice && <p role="alert" className="mt-2 text-xs text-rose-700">{tagNotice}</p>}
+              {tagOptionsError && <p className="mt-2 text-xs text-[#7a5a55]">Không thể tải gợi ý tags. Bạn vẫn có thể nhập tag trực tiếp.</p>}
+              {!tagOptionsError && suggestedTags.length > 0 && tags.length < MAX_POST_TAGS && (
+                <div className="mt-3">
+                  <p className="text-xs font-medium text-[#7a5a55]">Tags có sẵn</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {suggestedTags.map((tag) => (
+                      <button key={tag.id} type="button" onClick={() => addTag(tag.name)} className="rounded-full border border-sage-100 bg-sage-50 px-3 py-1 text-xs font-medium text-[#64806f] hover:bg-sage-100">+ {tag.name}</button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-[#7a5a55]">{tags.length}/{MAX_POST_TAGS} tags</span>
+                <Link href="/dashboard/tags" target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-[#64806f] underline">Quản lý tags</Link>
               </div>
             </SidebarSection>
 

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSeoColumnUpdates, validateSeoFields } from "@/lib/post-seo";
 import type { BlogCategorySlug } from "@/constants/categories";
 import { isCategorySlug } from "@/lib/category-catalog";
+import { normalizePostTags } from "@/lib/tag-catalog";
 import {
   hasUnresolvedImageSources,
   syncPostAssetsForPost,
@@ -95,7 +96,7 @@ export async function POST(request: Request) {
 
   const slug = await createUniqueSlug(supabase, payload.title!.trim());
   const status = getPostStatus(payload.publishMode);
-  const tags = normalizeTags(payload.tags);
+  const tags = normalizePostTags(payload.tags);
   const thumbnailUrl = payload.thumbnailUrl ?? null;
   const allowComments = payload.options?.comments ?? true;
   const isFeatured = payload.options?.featured ?? false;
@@ -249,18 +250,6 @@ async function updateSubscriberNotificationState({
   }
 }
 
-function normalizeTags(tags: unknown) {
-  if (!Array.isArray(tags)) return [];
-
-  return Array.from(
-    new Set(
-      tags
-        .filter((tag): tag is string => typeof tag === "string")
-        .map((tag) => tag.trim().toLowerCase())
-        .filter(Boolean),
-    ),
-  ).slice(0, 12);
-}
 
 function validatePayload(payload: CreatePostPayload | null) {
   if (!payload) return "Dữ liệu không hợp lệ.";

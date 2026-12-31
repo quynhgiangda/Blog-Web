@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import type { BlogCategorySlug } from "@/constants/categories";
 import { isCategorySlug } from "@/lib/category-catalog";
+import { normalizePostTags } from "@/lib/tag-catalog";
 import { createClient } from "@/lib/supabase/server";
 import { getSeoColumnUpdates, validateSeoFields } from "@/lib/post-seo";
 import {
@@ -119,7 +120,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const status = getPostStatus(payload.publishMode);
-  const tags = normalizeTags(payload.tags);
+  const tags = normalizePostTags(payload.tags);
   const thumbnailUrl =
     payload.thumbnailUrl === undefined
       ? currentPost.thumbnail_url
@@ -185,18 +186,6 @@ export async function PATCH(request: Request, context: RouteContext) {
   return NextResponse.json({ post });
 }
 
-function normalizeTags(tags: unknown) {
-  if (!Array.isArray(tags)) return [];
-
-  return Array.from(
-    new Set(
-      tags
-        .filter((tag): tag is string => typeof tag === "string")
-        .map((tag) => tag.trim().toLowerCase())
-        .filter(Boolean),
-    ),
-  ).slice(0, 12);
-}
 
 // Moving to trash preserves the post, comments, and all associated images.
 export async function DELETE(_request: Request, context: RouteContext) {

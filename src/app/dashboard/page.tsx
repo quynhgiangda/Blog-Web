@@ -142,6 +142,12 @@ export default async function DashboardPage({
             Danh mục
           </Link>
           <Link
+            href="/dashboard/tags"
+            className="whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-[#4d3637] hover:text-white"
+          >
+            Tags
+          </Link>
+          <Link
             href="/posts"
             className="whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-[#4d3637] hover:text-white"
           >
