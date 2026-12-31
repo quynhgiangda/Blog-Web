@@ -4,13 +4,14 @@ import AutoRefresh from "@/components/common/AutoRefresh";
 import { PostActions } from "@/components/dashboard/PostActions";
 import { Pagination } from "@/components/ui/Pagination";
 import { createClient } from "@/lib/supabase/server";
-import { getAdminPosts } from "@/services/post.service";
+import { getAdminPostPage, type AdminPostFilters } from "@/services/post.service";
+import { BLOG_CATEGORIES } from "@/constants/categories";
 
 export const dynamic = "force-dynamic";
 const POSTS_PER_PAGE = 8;
 
 type DashboardPageProps = {
-  searchParams?: Promise<{ page?: string; view?: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 export default async function DashboardPage({
@@ -18,6 +19,13 @@ export default async function DashboardPage({
 }: DashboardPageProps) {
   const params = await searchParams;
   const isTrash = params?.view === "trash";
+  const query = typeof params?.q === "string" ? params.q.trim().slice(0, 150) : "";
+  const categorySlug = BLOG_CATEGORIES.find((category) => category.slug === params?.category)?.slug;
+  const status = !isTrash && (params?.status === "draft" || params?.status === "scheduled" || params?.status === "published")
+    ? params.status
+    : undefined;
+  const filters: AdminPostFilters = { query, categorySlug, status, trashedOnly: isTrash };
+  const hasFilters = Boolean(query || categorySlug || status);
   const requestedPage = Number(params?.page ?? "1");
   const currentPage = Math.max(
     Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1,
@@ -65,11 +73,12 @@ export default async function DashboardPage({
   ]);
   const totalPosts = postsCount.count ?? 0;
   const totalTrashed = trashedPostsCount.count ?? 0;
-  const totalForView = isTrash ? totalTrashed : totalPosts;
+  const list = await getAdminPostPage({ page: currentPage, pageSize: POSTS_PER_PAGE, ...filters });
+  const totalForView = list.total;
+  const adminPosts = list.posts;
+  const safeCurrentPage = list.page;
   const totalPages = Math.max(1, Math.ceil(totalForView / POSTS_PER_PAGE));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
   const offset = (safeCurrentPage - 1) * POSTS_PER_PAGE;
-  const adminPosts = await getAdminPosts({ limit: POSTS_PER_PAGE, offset, trashedOnly: isTrash });
   const pageStart = totalForView === 0 ? 0 : offset + 1;
   const pageEnd = Math.min(offset + adminPosts.length, totalForView);
 
@@ -186,6 +195,48 @@ export default async function DashboardPage({
             Thùng rác ({totalTrashed})
           </Link>
         </nav>
+        <form
+          key={getDashboardPageHref(1, filters)}
+          method="get"
+          action="/dashboard"
+          aria-label="Tìm kiếm và lọc bài viết"
+          className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border border-[#f0e6e0] bg-white p-4"
+        >
+          {isTrash && <input type="hidden" name="view" value="trash" />}
+          <label className="min-w-[200px] flex-1 text-xs font-medium text-[#7a5a55]">
+            Tìm bài viết
+            <input
+              type="search"
+              name="q"
+              maxLength={150}
+              defaultValue={query}
+              placeholder="Tiêu đề, nội dung, danh mục, tags..."
+              className="mt-1 block w-full rounded-xl border border-[#eadfda] bg-white px-3 py-2.5 text-sm text-[#3a2520] placeholder:text-[#a79791] focus-visible:outline-sage-500"
+            />
+          </label>
+          <label className="flex-1 text-xs font-medium text-[#7a5a55] sm:flex-none">
+            Danh mục
+            <select name="category" defaultValue={categorySlug ?? ""} className="mt-1 block w-full rounded-xl border border-[#eadfda] bg-white px-3 py-2.5 text-sm text-[#3a2520]">
+              <option value="">Tất cả danh mục</option>
+              {BLOG_CATEGORIES.map((category) => <option key={category.slug} value={category.slug}>{category.label}</option>)}
+            </select>
+          </label>
+          {!isTrash && (
+            <label className="flex-1 text-xs font-medium text-[#7a5a55] sm:flex-none">
+              Trạng thái
+              <select name="status" defaultValue={status ?? ""} className="mt-1 block w-full rounded-xl border border-[#eadfda] bg-white px-3 py-2.5 text-sm text-[#3a2520]">
+                <option value="">Tất cả trạng thái</option>
+                <option value="draft">Bản nháp</option>
+                <option value="scheduled">Đã lên lịch</option>
+                <option value="published">Đã đăng</option>
+              </select>
+            </label>
+          )}
+          <button type="submit" className="rounded-xl bg-[#64806f] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#486353]">
+            Tìm kiếm
+          </button>
+          {hasFilters && <Link href={isTrash ? "/dashboard?view=trash" : "/dashboard"} className="px-2 py-2.5 text-sm font-medium text-[#9a6570] hover:underline">Xóa bộ lọc</Link>}
+        </form>
         <div className="overflow-hidden rounded-[24px] border border-[#f0e6e0] bg-white shadow-sm">
           <div className="hidden grid-cols-[4fr_2fr_2fr_2fr] bg-[#fff5f6] px-6 py-4 lg:grid">
             <div className="text-base font-medium text-[#d96e83]">
@@ -201,7 +252,11 @@ export default async function DashboardPage({
           </div>
 
           <div className="flex flex-col">
-            {adminPosts.length > 0 ? (
+            {list.error ? (
+              <p role="alert" className="border-t border-[#f0e6e0] px-6 py-10 text-center text-sm text-rose-700">
+                Không thể tải bài viết. Vui lòng thử lại.
+              </p>
+            ) : adminPosts.length > 0 ? (
               adminPosts.map((post) => (
                 <div
                   key={post.id}
@@ -237,7 +292,7 @@ export default async function DashboardPage({
               ))
             ) : (
               <div className="border-t border-[#f0e6e0] px-6 py-10 text-center text-sm text-[#7a5a55]">
-                {isTrash ? "Thùng rác trống." : "Chưa có bài viết nào."}
+                {hasFilters ? "Không tìm thấy bài viết phù hợp." : isTrash ? "Thùng rác trống." : "Chưa có bài viết nào."}
               </div>
             )}
           </div>
@@ -246,7 +301,7 @@ export default async function DashboardPage({
             <Pagination
               currentPage={safeCurrentPage}
               totalPages={totalPages}
-              getHref={(page) => getDashboardPageHref(page, isTrash)}
+              getHref={(page) => getDashboardPageHref(page, filters)}
               summary={`Hiển thị ${pageStart}-${pageEnd} trong ${totalForView} bài viết`}
               className="border-t border-[#f0e6e0] bg-[#fdfcf8]"
             />
@@ -272,9 +327,12 @@ function getStatusTimeLabel(status?: string, publishTime?: string) {
   return "Chưa đăng";
 }
 
-function getDashboardPageHref(page: number, isTrash: boolean) {
+function getDashboardPageHref(page: number, filters: AdminPostFilters) {
   const params = new URLSearchParams();
-  if (isTrash) params.set("view", "trash");
+  if (filters.trashedOnly) params.set("view", "trash");
+  if (filters.query) params.set("q", filters.query);
+  if (filters.categorySlug) params.set("category", filters.categorySlug);
+  if (filters.status) params.set("status", filters.status);
   if (page > 1) params.set("page", String(page));
   return params.size ? `/dashboard?${params.toString()}` : "/dashboard";
 }
