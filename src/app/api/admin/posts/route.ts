@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getSeoColumnUpdates, validateSeoFields } from "@/lib/post-seo";
-import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categories";
+import type { BlogCategorySlug } from "@/constants/categories";
+import { isCategorySlug } from "@/lib/category-catalog";
 import {
   hasUnresolvedImageSources,
   syncPostAssetsForPost,
@@ -278,7 +279,7 @@ function validatePayload(payload: CreatePostPayload | null) {
   ) {
     return "Anh bia chua tai len xong.";
   }
-  if (payload.category && !BLOG_CATEGORY_SLUGS.includes(payload.category)) {
+  if (payload.category !== undefined && !isCategorySlug(payload.category)) {
     return "Danh mục không hợp lệ.";
   }
   if (

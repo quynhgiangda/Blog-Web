@@ -1,5 +1,6 @@
-import { BLOG_CATEGORIES, getBlogCategoryLabel } from "@/constants/categories";
+import { getBlogCategoryLabel } from "@/constants/categories";
 import { createClient } from "@/lib/supabase/server";
+export { getCategoryOptions } from "@/services/category.service";
 
 type PostStatus = "draft" | "scheduled" | "published" | "trashed";
 
@@ -166,13 +167,6 @@ export async function getRelatedPosts(post: BlogPostSummary, limit = 3) {
   });
 
   return posts.filter((item) => item.id !== post.id).slice(0, limit);
-}
-
-export async function getCategoryOptions() {
-  return BLOG_CATEGORIES.map((category) => ({
-    label: category.label,
-    value: category.slug,
-  }));
 }
 
 export type AdminPostFilters = {

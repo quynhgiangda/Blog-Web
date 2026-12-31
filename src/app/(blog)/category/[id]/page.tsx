@@ -1,12 +1,13 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Search } from "lucide-react";
 import {
-  getBlogCategoryLabel,
   getBlogCategoryStyle,
 } from "@/constants/categories";
 import AutoRefresh from "@/components/common/AutoRefresh";
 import { Pagination } from "@/components/ui/Pagination";
 import { getPublishedPosts } from "@/services/post.service";
+import { getCategoryCatalog } from "@/services/category.service";
 
 export const dynamic = "force-dynamic";
 const POSTS_PER_PAGE = 4;
@@ -22,6 +23,10 @@ export default async function CategoryPage({
   const query = await searchParams;
   const searchQuery = query?.q?.trim() ?? "";
   const requestedPage = Number(query?.page ?? "1");
+  const catalog = await getCategoryCatalog();
+  if (catalog.error) throw new Error("Không thể tải danh mục.");
+  const category = catalog.records.find((item) => item.slug === id);
+  if (!category) notFound();
   const allPosts = await getPublishedPosts({
     categorySlug: id,
     orderBy: "created_at",
@@ -36,8 +41,7 @@ export default async function CategoryPage({
     (currentPage - 1) * POSTS_PER_PAGE,
     currentPage * POSTS_PER_PAGE,
   );
-  const categoryName =
-    allPosts[0]?.categoryLabel ?? getFallbackCategoryName(id);
+  const categoryName = category.name;
   const pageCategoryStyle = getBlogCategoryStyle(id);
 
   return (
@@ -196,9 +200,7 @@ export default async function CategoryPage({
   );
 }
 
-function getFallbackCategoryName(slug: string) {
-  return getBlogCategoryLabel(slug);
-}
+
 
 function getPaginationHref({
   categorySlug,

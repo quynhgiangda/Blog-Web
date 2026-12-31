@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { JSONContent } from "@tiptap/core";
-import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categories";
+import type { BlogCategorySlug } from "@/constants/categories";
+import { isCategorySlug } from "@/lib/category-catalog";
 
 export type DraftSnapshot = {
   title: string;
@@ -53,7 +54,7 @@ export function parseStoredDraft(raw: string): StoredDraft | null {
       value?.version !== 1 || !Number.isFinite(value.savedAt) ||
       !data || typeof data.title !== "string" || typeof data.excerpt !== "string" ||
       data.content?.type !== "doc" || !Array.isArray(data.content.content) ||
-      !BLOG_CATEGORY_SLUGS.includes(data.category) ||
+      !isCategorySlug(data.category) ||
       !Array.isArray(data.tags) || !data.tags.every((tag) => typeof tag === "string") ||
       !Array.isArray(data.uploadedIds) || !data.uploadedIds.every((id) => typeof id === "string") ||
       !["draft", "scheduled", "published"].includes(data.publishMode) ||

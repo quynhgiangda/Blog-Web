@@ -10,6 +10,7 @@ interface PostCardProps {
   excerpt: string;
   category: PostCategory;
   categoryLabel?: string;
+  categorySlug?: string;
   date: string;
   readTime: string;
   thumbnailUrl?: string | null;
@@ -22,12 +23,13 @@ const PostCard: React.FC<PostCardProps> = ({
   excerpt,
   category,
   categoryLabel,
+  categorySlug,
   date,
   readTime,
   thumbnailUrl,
   horizontal = false,
 }) => {
-  const currentStyle = getBlogCategoryStyle(getCategorySlug(category));
+  const currentStyle = getBlogCategoryStyle(categorySlug ?? getCategorySlug(category));
   const tagText = categoryLabel ?? category;
 
   return (

@@ -1,10 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { BLOG_CATEGORIES } from "@/constants/categories";
+import { getBlogCategoryStyle } from "@/constants/categories";
+import { useCategoryOptions } from "@/lib/use-category-options";
 
 export default function AboutPage() {
   const router = useRouter();
+  const { options: categories } = useCategoryOptions();
 
   return (
     <div className="w-full animate-bloom bg-[#f6efe9]">
@@ -34,10 +36,10 @@ export default function AboutPage() {
 
             {/* Các thẻ Tags */}
             <div className="flex flex-wrap justify-center md:justify-start gap-3">
-              {BLOG_CATEGORIES.map((category) => (
+              {categories.map((category) => (
                 <span
-                  key={category.slug}
-                  className={`rounded-full border px-4 py-1.5 text-xs font-medium ${category.tagClass}`}
+                  key={category.value}
+                  className={`rounded-full border px-4 py-1.5 text-xs font-medium ${getBlogCategoryStyle(category.value).tagClass}`}
                 >
                   {category.label}
                 </span>

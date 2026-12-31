@@ -4,8 +4,7 @@ import AutoRefresh from "@/components/common/AutoRefresh";
 import { PostActions } from "@/components/dashboard/PostActions";
 import { Pagination } from "@/components/ui/Pagination";
 import { createClient } from "@/lib/supabase/server";
-import { getAdminPostPage, type AdminPostFilters } from "@/services/post.service";
-import { BLOG_CATEGORIES } from "@/constants/categories";
+import { getAdminPostPage, getCategoryOptions, type AdminPostFilters } from "@/services/post.service";
 
 export const dynamic = "force-dynamic";
 const POSTS_PER_PAGE = 8;
@@ -20,12 +19,9 @@ export default async function DashboardPage({
   const params = await searchParams;
   const isTrash = params?.view === "trash";
   const query = typeof params?.q === "string" ? params.q.trim().slice(0, 150) : "";
-  const categorySlug = BLOG_CATEGORIES.find((category) => category.slug === params?.category)?.slug;
   const status = !isTrash && (params?.status === "draft" || params?.status === "scheduled" || params?.status === "published")
     ? params.status
     : undefined;
-  const filters: AdminPostFilters = { query, categorySlug, status, trashedOnly: isTrash };
-  const hasFilters = Boolean(query || categorySlug || status);
   const requestedPage = Number(params?.page ?? "1");
   const currentPage = Math.max(
     Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1,
@@ -49,6 +45,11 @@ export default async function DashboardPage({
   if (profile?.app_role !== "admin") {
     redirect("/");
   }
+
+  const categories = await getCategoryOptions();
+  const categorySlug = categories.find((category) => category.value === params?.category)?.value;
+  const filters: AdminPostFilters = { query, categorySlug, status, trashedOnly: isTrash };
+  const hasFilters = Boolean(query || categorySlug || status);
 
   const [
     postsCount,
@@ -135,6 +136,12 @@ export default async function DashboardPage({
             Viết bài
           </Link>
           <Link
+            href="/dashboard/categories"
+            className="whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-[#4d3637] hover:text-white"
+          >
+            Danh mục
+          </Link>
+          <Link
             href="/posts"
             className="whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:bg-[#4d3637] hover:text-white"
           >
@@ -218,7 +225,7 @@ export default async function DashboardPage({
             Danh mục
             <select name="category" defaultValue={categorySlug ?? ""} className="mt-1 block w-full rounded-xl border border-[#eadfda] bg-white px-3 py-2.5 text-sm text-[#3a2520]">
               <option value="">Tất cả danh mục</option>
-              {BLOG_CATEGORIES.map((category) => <option key={category.slug} value={category.slug}>{category.label}</option>)}
+              {categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}
             </select>
           </label>
           {!isTrash && (
