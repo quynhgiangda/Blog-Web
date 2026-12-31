@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categories";
 import { createClient } from "@/lib/supabase/server";
 import {
-  deletePostAssetsForPost,
   hasUnresolvedImageSources,
   syncPostAssetsForPost,
   type PostAssetRow,
@@ -45,6 +44,7 @@ export async function GET(_request: Request, context: RouteContext) {
       "id,title,slug,summary,content,content_json,published_at,status,thumbnail_url,tags,allow_comments,is_featured,featured_at,categories(slug)",
     )
     .eq(isUuid(id) ? "id" : "slug", id)
+    .or("status.neq.trashed,status.is.null")
     .maybeSingle();
 
   if (error) {
@@ -107,6 +107,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     .from("posts")
     .select("id,slug,thumbnail_url,allow_comments,is_featured,featured_at")
     .eq(isUuid(id) ? "id" : "slug", id)
+    .or("status.neq.trashed,status.is.null")
     .maybeSingle();
 
   if (!currentPost) {
@@ -150,6 +151,7 @@ export async function PATCH(request: Request, context: RouteContext) {
             : null,
     })
     .eq("id", currentPost.id)
+    .or("status.neq.trashed,status.is.null")
     .select("id, slug, status")
     .single();
 
@@ -191,34 +193,59 @@ function normalizeTags(tags: unknown) {
   ).slice(0, 12);
 }
 
+// Moving to trash preserves the post, comments, and all associated images.
 export async function DELETE(_request: Request, context: RouteContext) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
 
   const { id } = await context.params;
-  const { data: post } = await auth.supabase
+  const { data: post, error } = await auth.supabase
     .from("posts")
-    .select("id,slug,categories(slug)")
+    .update({ status: "trashed" })
     .eq(isUuid(id) ? "id" : "slug", id)
+    .or("status.neq.trashed,status.is.null")
+    .select("id,slug,categories(slug)")
     .maybeSingle();
 
+  if (error) {
+    console.error("[admin.posts.trash]", error);
+    return NextResponse.json({ error: "Không thể chuyển bài viết vào thùng rác." }, { status: 500 });
+  }
   if (!post) {
-    return NextResponse.json({ error: "Không tìm thấy bài viết." }, { status: 404 });
+    return NextResponse.json({ error: "Không tìm thấy bài viết đang hoạt động." }, { status: 404 });
   }
 
-  const assetDelete = await deletePostAssetsForPost(auth.supabase, post.id);
-  if (assetDelete.error) {
-    return NextResponse.json(
-      { error: "Khong the xoa anh cua bai viet." },
-      { status: 500 },
-    );
-  }
+  const category = Array.isArray(post.categories) ? post.categories[0] : post.categories;
+  revalidatePostPaths(category?.slug ?? "life", post.slug);
+  return NextResponse.json({ ok: true });
+}
 
-  const { error } = await auth.supabase.from("posts").delete().eq("id", post.id);
+// Restore as a draft so that nothing is republished or emailed automatically.
+export async function POST(_request: Request, context: RouteContext) {
+  const auth = await requireAdmin();
+  if (auth.error) return auth.error;
+
+  const { id } = await context.params;
+  const { data: post, error } = await auth.supabase
+    .from("posts")
+    .update({
+      status: "draft",
+      published_at: null,
+      is_featured: false,
+      featured_at: null,
+      notify_subscribers_on_publish: false,
+    })
+    .eq(isUuid(id) ? "id" : "slug", id)
+    .eq("status", "trashed")
+    .select("id,slug,categories(slug)")
+    .maybeSingle();
 
   if (error) {
-    console.error("[admin.posts.delete]", error);
-    return NextResponse.json({ error: "Không thể xóa bài viết." }, { status: 500 });
+    console.error("[admin.posts.restore]", error);
+    return NextResponse.json({ error: "Không thể khôi phục bài viết." }, { status: 500 });
+  }
+  if (!post) {
+    return NextResponse.json({ error: "Không tìm thấy bài viết trong thùng rác." }, { status: 404 });
   }
 
   const category = Array.isArray(post.categories) ? post.categories[0] : post.categories;

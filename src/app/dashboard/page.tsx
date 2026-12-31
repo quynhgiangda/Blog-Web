@@ -10,13 +10,14 @@ export const dynamic = "force-dynamic";
 const POSTS_PER_PAGE = 8;
 
 type DashboardPageProps = {
-  searchParams?: Promise<{ page?: string }>;
+  searchParams?: Promise<{ page?: string; view?: string }>;
 };
 
 export default async function DashboardPage({
   searchParams,
 }: DashboardPageProps) {
   const params = await searchParams;
+  const isTrash = params?.view === "trash";
   const requestedPage = Number(params?.page ?? "1");
   const currentPage = Math.max(
     Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1,
@@ -43,11 +44,15 @@ export default async function DashboardPage({
 
   const [
     postsCount,
+    trashedPostsCount,
     publishedPostsCount,
     pendingCommentsCount,
     subscribersCount,
   ] = await Promise.all([
-    supabase.from("posts").select("id", { count: "exact", head: true }),
+    supabase.from("posts").select("id", { count: "exact", head: true })
+      .or("status.neq.trashed,status.is.null"),
+    supabase.from("posts").select("id", { count: "exact", head: true })
+      .eq("status", "trashed"),
     supabase
       .from("posts")
       .select("id", { count: "exact", head: true })
@@ -59,18 +64,20 @@ export default async function DashboardPage({
     supabase.from("subscribers").select("id", { count: "exact", head: true }),
   ]);
   const totalPosts = postsCount.count ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalPosts / POSTS_PER_PAGE));
+  const totalTrashed = trashedPostsCount.count ?? 0;
+  const totalForView = isTrash ? totalTrashed : totalPosts;
+  const totalPages = Math.max(1, Math.ceil(totalForView / POSTS_PER_PAGE));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const offset = (safeCurrentPage - 1) * POSTS_PER_PAGE;
-  const adminPosts = await getAdminPosts({ limit: POSTS_PER_PAGE, offset });
-  const pageStart = totalPosts === 0 ? 0 : offset + 1;
-  const pageEnd = Math.min(offset + adminPosts.length, totalPosts);
+  const adminPosts = await getAdminPosts({ limit: POSTS_PER_PAGE, offset, trashedOnly: isTrash });
+  const pageStart = totalForView === 0 ? 0 : offset + 1;
+  const pageEnd = Math.min(offset + adminPosts.length, totalForView);
 
   const stats = [
     {
       label: "Tổng bài viết",
       value: String(totalPosts),
-      sub: "Tổng số bài viết trong hệ thống",
+      sub: "Không gồm bài trong thùng rác",
       type: "success",
     },
     {
@@ -163,6 +170,22 @@ export default async function DashboardPage({
           ))}
         </div>
 
+        <nav aria-label="Danh sách bài viết" className="mb-4 flex flex-wrap gap-2">
+          <Link
+            href="/dashboard"
+            aria-current={!isTrash ? "page" : undefined}
+            className={getViewClass(!isTrash)}
+          >
+            Bài viết ({totalPosts})
+          </Link>
+          <Link
+            href="/dashboard?view=trash"
+            aria-current={isTrash ? "page" : undefined}
+            className={getViewClass(isTrash)}
+          >
+            Thùng rác ({totalTrashed})
+          </Link>
+        </nav>
         <div className="overflow-hidden rounded-[24px] border border-[#f0e6e0] bg-white shadow-sm">
           <div className="hidden grid-cols-[4fr_2fr_2fr_2fr] bg-[#fff5f6] px-6 py-4 lg:grid">
             <div className="text-base font-medium text-[#d96e83]">
@@ -207,23 +230,24 @@ export default async function DashboardPage({
                     slug={post.slug}
                     canView={post.status === "published"}
                     isFeatured={post.isFeatured}
+                    isTrashed={isTrash}
                     className="items-start lg:items-end"
                   />
                 </div>
               ))
             ) : (
               <div className="border-t border-[#f0e6e0] px-6 py-10 text-center text-sm text-[#7a5a55]">
-                Chưa có bài viết nào.
+                {isTrash ? "Thùng rác trống." : "Chưa có bài viết nào."}
               </div>
             )}
           </div>
 
-          {totalPosts > 0 && (
+          {totalForView > 0 && (
             <Pagination
               currentPage={safeCurrentPage}
               totalPages={totalPages}
-              getHref={getDashboardPageHref}
-              summary={`Hiển thị ${pageStart}-${pageEnd} trong ${totalPosts} bài viết`}
+              getHref={(page) => getDashboardPageHref(page, isTrash)}
+              summary={`Hiển thị ${pageStart}-${pageEnd} trong ${totalForView} bài viết`}
               className="border-t border-[#f0e6e0] bg-[#fdfcf8]"
             />
           )}
@@ -234,18 +258,29 @@ export default async function DashboardPage({
 }
 
 function getStatusLabel(status?: string) {
+  if (status === "trashed") return "Trong thùng rác";
   if (status === "published") return "Đã đăng";
   if (status === "scheduled") return "Đã lên lịch";
   return "Bản nháp";
 }
 
 function getStatusTimeLabel(status?: string, publishTime?: string) {
+  if (status === "trashed") return "Có thể khôi phục";
   if (!publishTime) return "Chưa có lịch đăng";
   if (status === "scheduled") return `Lên lịch: ${publishTime}`;
   if (status === "published") return `Đăng: ${publishTime}`;
   return "Chưa đăng";
 }
 
-function getDashboardPageHref(page: number) {
-  return page > 1 ? `/dashboard?page=${page}` : "/dashboard";
+function getDashboardPageHref(page: number, isTrash: boolean) {
+  const params = new URLSearchParams();
+  if (isTrash) params.set("view", "trash");
+  if (page > 1) params.set("page", String(page));
+  return params.size ? `/dashboard?${params.toString()}` : "/dashboard";
+}
+
+function getViewClass(active: boolean) {
+  return `rounded-full border px-4 py-2 text-sm font-medium transition-colors ${active
+    ? "border-sage-300 bg-sage-100 text-[#486353]"
+    : "border-[#f0e6e0] bg-white text-[#7a5a55] hover:bg-sage-50"}`;
 }
