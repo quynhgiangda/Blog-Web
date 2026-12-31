@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { normalizeImageAlignment } from "@/lib/article-image";
 
 type RichNode = {
   type?: string;
@@ -43,6 +44,7 @@ function renderNode(node: RichNode, key: string): ReactNode {
       return (
         <p
           key={key}
+          style={{ textAlign: getTextAlignment(node.attrs?.textAlign) }}
           className="mb-5 break-words text-base leading-8 text-[#6a5555] [overflow-wrap:anywhere]"
         >
           {children.length > 0 ? children : <br />}
@@ -54,6 +56,7 @@ function renderNode(node: RichNode, key: string): ReactNode {
         return (
           <h3
             key={key}
+            style={{ textAlign: getTextAlignment(node.attrs?.textAlign) }}
             className="mb-3 mt-10 break-words font-sans text-base font-semibold text-text_primary [overflow-wrap:anywhere]"
           >
             {children}
@@ -64,6 +67,7 @@ function renderNode(node: RichNode, key: string): ReactNode {
       return (
         <h2
           key={key}
+          style={{ textAlign: getTextAlignment(node.attrs?.textAlign) }}
           className="mb-3 mt-10 break-words font-sans text-lg font-semibold text-text_primary [overflow-wrap:anywhere]"
         >
           {children}
@@ -123,13 +127,15 @@ function renderImage(node: RichNode, key: string) {
 
   const alt = typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
   const title = typeof node.attrs?.title === "string" ? node.attrs.title : "";
+  const alignment = normalizeImageAlignment(node.attrs?.alignment);
+  const position = alignment === "left" ? "mr-auto ml-0" : alignment === "right" ? "ml-auto mr-0" : "mx-auto";
 
   return (
-    <figure key={key} className="my-7 flex flex-col items-center">
+    <figure key={key} className={`my-7 w-full max-w-[420px] md:max-w-[52%] ${position}`}>
       <img
         src={src}
         alt={alt}
-        className="max-h-[360px] w-full max-w-[420px] rounded-[18px] object-contain shadow-[0_14px_36px_rgba(45,62,47,0.1)] md:max-w-[52%]"
+        className="block max-h-[360px] w-full rounded-[18px] object-contain shadow-[0_14px_36px_rgba(45,62,47,0.1)]"
       />
       {title && (
         <figcaption className="mt-2 text-center text-xs italic text-[#9b8888]">
@@ -244,6 +250,10 @@ function renderPlainContent(content: string) {
 
 function isRichNode(value: unknown): value is RichNode {
   return Boolean(value && typeof value === "object" && "type" in value);
+}
+
+function getTextAlignment(value: unknown) {
+  return value === "left" || value === "center" || value === "right" || value === "justify" ? value : undefined;
 }
 
 function isSafeImageSrc(src: string) {

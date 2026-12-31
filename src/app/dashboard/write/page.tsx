@@ -41,7 +41,9 @@ import StarterKit from "@tiptap/starter-kit";
 import UnderlineExt from "@tiptap/extension-underline";
 import TextAlign from "@tiptap/extension-text-align";
 import Placeholder from "@tiptap/extension-placeholder";
-import TiptapImage from "@tiptap/extension-image";
+import { NodeSelection } from "@tiptap/pm/state";
+import { EditorImage, readSelectedImage, updateSelectedImage, type ImageAttributePatch } from "@/lib/editor-image";
+import type { ImageAlignment } from "@/lib/article-image";
 import TiptapLink from "@tiptap/extension-link";
 import { X } from "lucide-react";
 import { RichPostContent } from "@/components/blog/RichPostContent";
@@ -138,25 +140,11 @@ type PostAssetRow = {
   status: "pending" | "attached";
 };
 
-const EditorImage = TiptapImage.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      assetId: {
-        default: null,
-        parseHTML: (element) => element.getAttribute("data-asset-id"),
-        renderHTML: (attributes) =>
-          attributes.assetId ? { "data-asset-id": attributes.assetId } : {},
-      },
-      tempId: {
-        default: null,
-        parseHTML: (element) => element.getAttribute("data-upload-temp-id"),
-        renderHTML: (attributes) =>
-          attributes.tempId ? { "data-upload-temp-id": attributes.tempId } : {},
-      },
-    };
-  },
-});
+const imageAlignments: { value: ImageAlignment; label: string; Icon: typeof AlignLeft }[] = [
+  { value: "left", label: "Trái", Icon: AlignLeft },
+  { value: "center", label: "Giữa", Icon: AlignCenter },
+  { value: "right", label: "Phải", Icon: AlignRight },
+];
 
 function ToolbarBtn({
   label,
@@ -552,6 +540,17 @@ function WritePageContent() {
     }),
   });
 
+  const selectedImage = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current ? readSelectedImage(current.state) : null,
+  });
+
+  function handleImageProperties(patch: ImageAttributePatch) {
+    if (!editor || !editor.isEditable) return;
+    const transaction = updateSelectedImage(editor.state, patch);
+    if (transaction) editor.view.dispatch(transaction);
+  }
+
   useEffect(() => {
     editor?.setEditable(isSaving === null, false);
   }, [editor, isSaving]);
@@ -799,8 +798,9 @@ function WritePageContent() {
       type: "image",
       attrs: {
         src: previewUrl,
-        alt: file.name,
+        alt: "",
         title: null,
+        alignment: "center",
         assetId: null,
         tempId,
       },
@@ -819,7 +819,6 @@ function WritePageContent() {
         src: result.url,
         assetId: result.assetId,
         tempId: null,
-        alt: file.name,
       });
 
       if (!replaced) {
@@ -840,7 +839,7 @@ function WritePageContent() {
 
   function replaceEditorImage(
     tempId: string,
-    attrs: { src: string; assetId: string; tempId: null; alt: string },
+    attrs: { src: string; assetId: string; tempId: null },
   ) {
     if (!editor) return false;
 
@@ -850,12 +849,15 @@ function WritePageContent() {
         return true;
       }
 
-      editor.view.dispatch(
-        editor.state.tr.setNodeMarkup(pos, undefined, {
-          ...node.attrs,
-          ...attrs,
-        }),
-      );
+      const selection = editor.state.selection;
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        ...attrs,
+      });
+      if (selection instanceof NodeSelection && selection.from === pos) {
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      }
+      editor.view.dispatch(tr);
       replaced = true;
       return false;
     });
@@ -1236,6 +1238,58 @@ function WritePageContent() {
                   onClick={insertLinkUrl}
                 />
               </div>
+              {selectedImage && (
+                <section className="mt-3 space-y-3 rounded-2xl border border-sage-100 bg-[#f7faf6] p-3" aria-label="Tùy chỉnh hình ảnh">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#486353]">Tùy chỉnh hình ảnh</p>
+                    {selectedImage.pending && <span role="status" className="text-xs text-[#7a5a55]">Đang tải ảnh...</span>}
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Căn lề ảnh">
+                      {imageAlignments.map(({ value, label, Icon }) => (
+                        <button
+                          key={value}
+                          type="button"
+                          disabled={selectedImage.pending || isSaving !== null}
+                          aria-pressed={selectedImage.alignment === value}
+                          onClick={() => handleImageProperties({ alignment: value })}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${selectedImage.alignment === value
+                            ? "border-sage-300 bg-sage-100 text-[#486353]"
+                            : "border-[#e3e9df] bg-white text-[#7a5a55] hover:bg-sage-50"}`}
+                        >
+                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <label className="text-xs font-medium text-[#6f5a5a]">
+                      Chú thích ảnh (caption)
+                      <input
+                        type="text"
+                        value={selectedImage.caption}
+                        maxLength={300}
+                        disabled={selectedImage.pending || isSaving !== null}
+                        onChange={(event) => handleImageProperties({ title: event.target.value })}
+                        placeholder="Dòng chữ hiển thị bên dưới ảnh"
+                        className="mt-1 block w-full rounded-lg border border-[#e3e9df] bg-white px-3 py-2 text-sm text-[#3a312f] focus-visible:outline-sage-500"
+                      />
+                    </label>
+                    <label className="text-xs font-medium text-[#6f5a5a]">
+                      Văn bản thay thế (alt text)
+                      <input
+                        type="text"
+                        value={selectedImage.alt}
+                        maxLength={250}
+                        disabled={selectedImage.pending || isSaving !== null}
+                        onChange={(event) => handleImageProperties({ alt: event.target.value })}
+                        placeholder="Mô tả ngắn nội dung ảnh"
+                        className="mt-1 block w-full rounded-lg border border-[#e3e9df] bg-white px-3 py-2 text-sm text-[#3a312f] focus-visible:outline-sage-500"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-xs text-[#7a5a55]">Chú thích hiện bên dưới ảnh. Alt text giúp người dùng trình đọc màn hình hiểu nội dung ảnh; có thể để trống nếu ảnh chỉ để trang trí.</p>
+                </section>
+              )}
             </div>
 
             {/* Card chính — Title + Excerpt + Editor */}
@@ -1287,7 +1341,7 @@ function WritePageContent() {
                       Nội dung chính
                     </p>
                     <p className="mt-0.5 font-serif text-base tracking-normal italic leading-[1.4] text-[#c6b7b3]">
-                      Viết như Word — chọn text để format
+                      Chọn văn bản để định dạng; chọn ảnh để thêm chú thích và căn lề.
                     </p>
                   </div>
                   <div className="rounded-full border border-rose-100 bg-rose-50/60 px-3 py-1.5 text-[11px] text-[#a07878]">
@@ -1356,6 +1410,9 @@ function WritePageContent() {
                         [&_.ProseMirror_img]:rounded-[18px]
                         [&_.ProseMirror_img]:object-contain
                         [&_.ProseMirror_img[data-upload-temp-id]]:opacity-60
+                        [&_.ProseMirror_img.ProseMirror-selectednode]:ring-2
+                        [&_.ProseMirror_img.ProseMirror-selectednode]:ring-[#64806f]
+                        [&_.ProseMirror_img.ProseMirror-selectednode]:ring-offset-2
                         [&_.ProseMirror_.is-editor-empty:first-child::before]:text-[#c4b5b1]
                       "
                     />
