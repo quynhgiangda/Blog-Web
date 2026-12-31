@@ -164,38 +164,100 @@ export async function getCategoryOptions() {
   }));
 }
 
-export async function getAdminPosts(options?: {
-  limit?: number;
-  offset?: number;
+export type AdminPostFilters = {
+  query?: string;
+  categorySlug?: string;
+  status?: "draft" | "scheduled" | "published";
   trashedOnly?: boolean;
-}) {
+};
+
+export async function getAdminPostPage({
+  page,
+  pageSize,
+  query: search,
+  categorySlug,
+  status,
+  trashedOnly,
+}: AdminPostFilters & { page: number; pageSize: number }) {
   const supabase = createClient();
+  const normalizedQuery = normalizeSearchQuery(search);
+  const categorySelect = categorySlug ? "categories!inner(name,slug)" : "categories(name,slug)";
+  const selectClause = `id,title,slug,summary,content,thumbnail_url,published_at,created_at,status,tags,allow_comments,is_featured,featured_at,${categorySelect}`;
 
-  let query = supabase
-    .from("posts")
-    .select(
-      "id,title,slug,summary,content,thumbnail_url,published_at,created_at,status,tags,allow_comments,is_featured,featured_at,categories(name,slug)",
-    )
-    .order("created_at", { ascending: false });
+  function filteredQuery(head = false) {
+    let result = supabase
+      .from("posts")
+      .select(selectClause, { count: "exact", head })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
 
-  query = options?.trashedOnly
-    ? query.eq("status", "trashed")
-    : query.or("status.neq.trashed,status.is.null");
+    if (trashedOnly) {
+      result = result.eq("status", "trashed");
+    } else if (status === "draft") {
+      result = result.or("status.eq.draft,status.is.null");
+    } else if (status) {
+      result = result.eq("status", status);
+    } else {
+      result = result.or("status.neq.trashed,status.is.null");
+    }
 
-  if (options?.limit && typeof options.offset === "number") {
-    query = query.range(options.offset, options.offset + options.limit - 1);
-  } else if (options?.limit) {
-    query = query.limit(options.limit);
+    if (categorySlug) result = result.eq("categories.slug", categorySlug);
+    return result;
   }
 
-  const { data, error } = await query;
+  const failed = { posts: [] as BlogPostSummary[], total: 0, page: 1, error: true };
+  if (normalizedQuery) {
+    // Search in batches so that Supabase's row limit cannot silently hide matches.
+    // Vietnamese accent-insensitive matching lives on the server, not in the URL.
+    const batchSize = 100;
+    const matches: PostRow[] = [];
+    let offset = 0;
+    while (true) {
+      const { data, error, count } = await filteredQuery().range(offset, offset + batchSize - 1);
+      if (error) {
+        console.error("[posts.adminSearch]", error);
+        return failed;
+      }
+      const rows = (data ?? []) as unknown as PostRow[];
+      for (const row of rows) {
+        if (matchesPostSearch(row, normalizedQuery)) matches.push(row);
+      }
+      if (!rows.length || (count !== null && offset + rows.length >= count)) break;
+      if (count === null && rows.length < batchSize) break;
+      offset += rows.length;
+    }
+    const safePage = Math.min(page, Math.max(1, Math.ceil(matches.length / pageSize)));
+    const offsetForPage = (safePage - 1) * pageSize;
+    return {
+      posts: await attachCommentCounts(matches.slice(offsetForPage, offsetForPage + pageSize)),
+      total: matches.length,
+      page: safePage,
+      error: false,
+    };
+  }
 
+  const { count, error: countError } = await filteredQuery(true);
+  if (countError) {
+    console.error("[posts.adminCount]", countError);
+    return failed;
+  }
+  const total = count ?? 0;
+  const safePage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+  if (total === 0) return { posts: [], total, page: safePage, error: false };
+
+  const offset = (safePage - 1) * pageSize;
+  const { data, error } = await filteredQuery().range(offset, offset + pageSize - 1);
   if (error) {
     console.error("[posts.adminList]", error);
-    return [];
+    return failed;
   }
 
-  return attachCommentCounts((data ?? []) as PostRow[]);
+  return {
+    posts: await attachCommentCounts((data ?? []) as unknown as PostRow[]),
+    total,
+    page: safePage,
+    error: false,
+  };
 }
 
 async function attachCommentCounts(rows: PostRow[]) {
@@ -331,10 +393,14 @@ function normalizeSearchQuery(value: string | undefined) {
 function matchesPostSearch(post: PostRow, query: string | undefined) {
   if (!query) return true;
 
+  const category = getSingleCategory(post.categories);
   const searchableText = [
     post.title,
     post.summary,
     post.content,
+    category?.name,
+    category?.slug,
+    category?.slug ? getCategoryLabel(category.slug, category.name) : undefined,
     ...(post.tags ?? []),
   ]
     .filter(Boolean)
