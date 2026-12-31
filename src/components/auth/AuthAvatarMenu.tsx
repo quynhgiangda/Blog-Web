@@ -11,7 +11,6 @@ import { signOut } from "@/services/auth.service";
 type Profile = {
   display_name: string | null;
   avatar_url: string | null;
-  email: string | null;
   app_role: string | null;
 };
 
@@ -29,7 +28,7 @@ export default function AuthAvatarMenu() {
     const supabase = createClient();
     const { data, error } = await supabase
       .from("profiles")
-      .select("display_name, avatar_url, email, app_role")
+      .select("display_name, avatar_url, app_role")
       .eq("id", userId)
       .maybeSingle();
 
@@ -118,7 +117,7 @@ export default function AuthAvatarMenu() {
     user.user_metadata.name ??
     user.email ??
     "User";
-  const email = profile?.email ?? user.email;
+  const email = user.email;
   const isAdmin = profile?.app_role === "admin";
 
   return (
