@@ -1,7 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
 
-type AuthProvider = "email" | "google" | string;
-
 type AuthServiceResult = {
   error: string | null;
   needsEmailConfirmation?: boolean;
@@ -34,22 +32,6 @@ export async function signUpWithEmail({
 }): Promise<AuthServiceResult> {
   const supabase = createClient();
   const normalizedEmail = email.trim().toLowerCase();
-  const provider = await getExistingProvider(normalizedEmail);
-
-  if (provider === "google") {
-    return {
-      error:
-        "Email này đã được dùng để đăng nhập bằng Google. Vui lòng tiếp tục với Google.",
-    };
-  }
-
-  if (provider === "email") {
-    return {
-      error:
-        "Email này đã có tài khoản. Vui lòng đăng nhập hoặc dùng chức năng quên mật khẩu.",
-    };
-  }
-
   const { data, error } = await supabase.auth.signUp({
     email: normalizedEmail,
     password,
@@ -81,15 +63,6 @@ export async function signInWithEmail({
 }): Promise<AuthServiceResult> {
   const supabase = createClient();
   const normalizedEmail = email.trim().toLowerCase();
-  const provider = await getExistingProvider(normalizedEmail);
-
-  if (provider === "google") {
-    return {
-      error:
-        "Email này đang đăng nhập bằng Google. Vui lòng chọn “Tiếp tục với Google”.",
-    };
-  }
-
   const { error } = await supabase.auth.signInWithPassword({
     email: normalizedEmail,
     password,
@@ -174,23 +147,6 @@ export async function updatePasswordWithCurrentPassword({
   return { error: null };
 }
 
-async function getExistingProvider(email: string): Promise<AuthProvider | null> {
-  const supabase = createClient();
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("auth_provider")
-    .ilike("email", email)
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    console.error("[auth.provider.lookup]", error);
-    return null;
-  }
-
-  return data?.auth_provider ?? null;
-}
-
 function normalizeAuthError(message: string) {
   const lowerMessage = message.toLowerCase();
 
@@ -199,7 +155,7 @@ function normalizeAuthError(message: string) {
   }
 
   if (lowerMessage.includes("invalid login credentials")) {
-    return "Email hoặc mật khẩu không đúng.";
+    return "Email hoặc mật khẩu không đúng. Nếu bạn đăng ký bằng Google, hãy thử đăng nhập bằng Google.";
   }
 
   if (lowerMessage.includes("already registered")) {

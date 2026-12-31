@@ -203,6 +203,7 @@ async function attachCommentCounts(rows: PostRow[]) {
   const { data, error } = await supabase
     .from("comments")
     .select("post_id")
+    .eq("is_approved", true)
     .in("post_id", postIds);
 
   if (error) {

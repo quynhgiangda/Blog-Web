@@ -10,6 +10,7 @@ type Comment = {
   user_id: string;
   body: string;
   created_at: string;
+  is_approved: boolean;
   profiles: { display_name: string | null; avatar_url: string | null } | null;
 };
 
@@ -33,7 +34,7 @@ export function CommentSection({
   const loadComments = useCallback(async () => {
     const { data, error: loadError } = await supabase
       .from("comments")
-      .select("id,user_id,body,created_at,profiles(display_name,avatar_url)")
+      .select("id,user_id,body,created_at,is_approved,profiles(display_name,avatar_url)")
       .eq("post_id", postId)
       .order("created_at", { ascending: true });
 
@@ -61,7 +62,7 @@ export function CommentSection({
   useEffect(() => {
     supabase
       .from("comments")
-      .select("id,user_id,body,created_at,profiles(display_name,avatar_url)")
+      .select("id,user_id,body,created_at,is_approved,profiles(display_name,avatar_url)")
       .eq("post_id", postId)
       .order("created_at", { ascending: true })
       .then(({ data, error: loadError }) => {
@@ -73,7 +74,7 @@ export function CommentSection({
         }
         setIsLoading(false);
       });
-  }, [postId, supabase]);
+  }, [postId, supabase, user?.id]);
 
   useEffect(() => {
     const channel = supabase
@@ -110,9 +111,9 @@ export function CommentSection({
         post_id: postId,
         user_id: user.id,
         body: body.trim(),
-        is_approved: true,
+        is_approved: false,
       })
-      .select("id,user_id,body,created_at,profiles(display_name,avatar_url)")
+      .select("id,user_id,body,created_at,is_approved,profiles(display_name,avatar_url)")
       .single();
     setIsSubmitting(false);
 
@@ -122,7 +123,9 @@ export function CommentSection({
       return;
     }
 
-    setComments((current) => [...current, toComment(data as CommentRow)]);
+    setComments((current) => current.some((comment) => comment.id === data.id)
+      ? current
+      : [...current, toComment(data as CommentRow)]);
     setBody("");
   }
 
@@ -143,7 +146,10 @@ export function CommentSection({
     );
   }
 
-  const count = isLoading ? initialCount : comments.length;
+  const visibleComments = comments.filter(
+    (comment) => comment.is_approved || comment.user_id === user?.id,
+  );
+  const count = isLoading ? initialCount : visibleComments.filter((comment) => comment.is_approved).length;
 
   return (
     <section className="mt-8 rounded-[32px] border border-rose-100/80 bg-white/90 p-6 shadow-[0_14px_40px_rgba(214,156,161,0.08)] md:p-8">
@@ -162,8 +168,8 @@ export function CommentSection({
       <div className="mt-6 space-y-5">
         {isLoading ? (
           <p className="text-sm  text-[#8a7474]">Đang tải bình luận...</p>
-        ) : comments.length > 0 ? (
-          comments.map((comment) => (
+        ) : visibleComments.length > 0 ? (
+          visibleComments.map((comment) => (
             <div
               key={comment.id}
               className="border-b border-rose-100/80 pb-5 last:border-b-0 last:pb-0"
@@ -199,6 +205,9 @@ export function CommentSection({
                   <p className="mt-1 text-[14px]  leading-7 text-[#7b6464]">
                     {comment.body}
                   </p>
+                  {!comment.is_approved && (
+                    <p className="mt-1 text-xs font-medium text-[#a16a33]">Đang chờ duyệt</p>
+                  )}
                   <p className="mt-1 text-xs text-[#b09090]">
                     {new Date(comment.created_at).toLocaleString("vi-VN")}
                   </p>

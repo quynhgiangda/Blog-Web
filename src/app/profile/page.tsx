@@ -13,8 +13,6 @@ import {
 type Profile = {
   display_name: string | null;
   avatar_url: string | null;
-  email: string | null;
-  auth_provider: string | null;
   app_role: string | null;
   created_at: string | null;
 };
@@ -50,7 +48,7 @@ export default function ProfilePage() {
         const { data: profileData, error } = await supabase
           .from("profiles")
           .select(
-            "display_name, avatar_url, email, auth_provider, app_role, created_at",
+            "display_name, avatar_url, app_role, created_at",
           )
           .eq("id", data.user.id)
           .maybeSingle();
@@ -131,7 +129,7 @@ export default function ProfilePage() {
       return;
     }
 
-    const email = profile?.email ?? user?.email;
+    const email = user?.email;
     if (!email) {
       setPasswordNotice({
         tone: "error",
@@ -193,9 +191,9 @@ export default function ProfilePage() {
     user.user_metadata.full_name ??
     user.user_metadata.name ??
     "Người dùng";
-  const email = profile?.email ?? user.email ?? "";
+  const email = user.email ?? "";
   const avatarUrl = profile?.avatar_url ?? user.user_metadata.avatar_url;
-  const isGoogleAccount = profile?.auth_provider === "google";
+  const isGoogleAccount = user.app_metadata.provider === "google";
 
   return (
     <div className="flex flex-1 justify-center overflow-y-auto bg-[#f7f2ed] px-4 py-8">
