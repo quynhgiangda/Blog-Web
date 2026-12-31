@@ -35,6 +35,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useEditor, EditorContent, useEditorState } from "@tiptap/react";
+import type { JSONContent } from "@tiptap/core";
+import { draftKey, recoverableContent, useDraftRecovery } from "@/lib/editor-draft";
 import StarterKit from "@tiptap/starter-kit";
 import UnderlineExt from "@tiptap/extension-underline";
 import TextAlign from "@tiptap/extension-text-align";
@@ -208,7 +210,7 @@ function ActionButtons({
       <button
         type="button"
         onClick={onCancel}
-        disabled={isSaving !== null}
+        disabled={disabled || isSaving !== null}
         className="flex-1 rounded-full border border-rose-100 bg-white px-4 py-2 text-sm font-medium text-[#9a6570] transition-all duration-200 hover:border-rose-200 hover:bg-rose-50 sm:flex-none"
       >
         Hủy
@@ -347,6 +349,11 @@ function WritePageContent() {
   const [inlineUploadCount, setInlineUploadCount] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [wordCount, setWordCount] = useState(0);
+  const [documentJson, setDocumentJson] = useState<JSONContent>({ type: "doc", content: [{ type: "paragraph" }] });
+  const [uploadedIds, setUploadedIds] = useState<string[]>([]);
+  const [adminId, setAdminId] = useState<string | null>(null);
+  const [loadedEditSlug, setLoadedEditSlug] = useState<string | null>(null);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
   const [category, setCategory] = useState<BlogCategorySlug>(
     categoryOptions[0].value,
   );
@@ -377,6 +384,7 @@ function WritePageContent() {
     content: "",
     onUpdate: ({ editor }) => {
       setWordCount(countWords(editor.getText()));
+      setDocumentJson(editor.getJSON());
     },
     editorProps: {
       attributes: {
@@ -425,6 +433,7 @@ function WritePageContent() {
         console.error("[write.admin.load]", error);
       }
 
+      if (profile?.app_role === "admin") setAdminId(data.user.id);
       setAuthState(profile?.app_role === "admin" ? "admin" : "forbidden");
     });
   }, []);
@@ -440,7 +449,8 @@ function WritePageContent() {
   useEffect(() => {
     if (!editSlug || authState !== "admin" || !editor) return;
 
-    fetch(`/api/admin/posts/${editSlug}`)
+    const controller = new AbortController();
+    fetch(`/api/admin/posts/${encodeURIComponent(editSlug)}`, { signal: controller.signal })
       .then(async (response) => {
         const result = (await response.json().catch(() => null)) as {
           post?: {
@@ -464,7 +474,9 @@ function WritePageContent() {
           error?: string;
         } | null;
 
+        if (controller.signal.aborted) return;
         if (!response.ok || !result?.post) {
+          setEditLoadError(result?.error ?? "Không thể tải bài viết cần sửa.");
           setNotice({
             tone: "error",
             message: result?.error ?? "Không thể tải bài viết cần sửa.",
@@ -506,14 +518,20 @@ function WritePageContent() {
             : plainContentToHtml(post.content ?? ""),
         );
         setWordCount(countWords(editor.getText()));
+        setDocumentJson(editor.getJSON());
+        setLoadedEditSlug(editSlug);
+        setEditLoadError(null);
       })
       .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
         console.error("[write.edit.load]", error);
+        setEditLoadError("Không thể tải bài viết cần sửa.");
         setNotice({
           tone: "error",
           message: "Không thể tải bài viết cần sửa.",
         });
       });
+    return () => controller.abort();
   }, [authState, editSlug, editor]);
 
   const activeFormats = useEditorState({
@@ -533,6 +551,52 @@ function WritePageContent() {
       alignRight: ctx.editor?.isActive({ textAlign: "right" }) ?? false,
     }),
   });
+
+  useEffect(() => {
+    editor?.setEditable(isSaving === null, false);
+  }, [editor, isSaving]);
+
+  const canOpenDraft = authState === "admin" && adminId && editor && (!editSlug || loadedEditSlug === editSlug);
+  const autosave = useDraftRecovery(
+    canOpenDraft ? draftKey(adminId, editSlug) : null,
+    {
+      title, excerpt, content: recoverableContent(documentJson), category, tags, tagInput,
+      publishMode, scheduledAt,
+      coverUrl: coverPublicUrl, coverId: coverAssetId, coverStatus: coverAssetStatus,
+      coverPath: coverStoragePath, coverName: coverFileName,
+      uploadedIds, toggles,
+    },
+    !isSaving,
+  );
+
+  function restoreDraft() {
+    const recovered = autosave.backup?.data;
+    if (!recovered || !editor) return;
+    try {
+      editor.commands.setContent(recovered.content);
+      setDocumentJson(editor.getJSON());
+      setWordCount(countWords(editor.getText()));
+      setTitle(recovered.title);
+      setExcerpt(recovered.excerpt);
+      setCategory(recovered.category);
+      setTags(recovered.tags);
+      setTagInput(recovered.tagInput);
+      setPublishMode(recovered.publishMode);
+      setScheduledAt(recovered.scheduledAt);
+      setCoverImage(recovered.coverUrl);
+      setCoverPublicUrl(recovered.coverUrl);
+      setCoverAssetId(recovered.coverId);
+      setCoverAssetStatus(recovered.coverStatus);
+      setCoverStoragePath(recovered.coverPath);
+      setCoverFileName(recovered.coverName);
+      sessionAssetIdsRef.current = new Set(recovered.uploadedIds);
+      setUploadedIds(recovered.uploadedIds);
+      setToggles(recovered.toggles);
+      autosave.accept();
+    } catch {
+      setNotice({ tone: "error", message: "Không thể khôi phục bản tự lưu này." });
+    }
+  }
 
   const readTime = Math.max(1, Math.ceil(wordCount / averageWordsPerMinute));
   const hasActiveUploads = isCoverUploading || inlineUploadCount > 0;
@@ -565,6 +629,7 @@ function WritePageContent() {
     }
 
     sessionAssetIdsRef.current.add(result.assetId);
+    setUploadedIds(Array.from(sessionAssetIdsRef.current));
     return result;
   }
 
@@ -579,6 +644,7 @@ function WritePageContent() {
     }
 
     sessionAssetIdsRef.current.delete(assetId);
+    setUploadedIds(Array.from(sessionAssetIdsRef.current));
   }
 
   async function cleanupPendingAssets() {
@@ -587,7 +653,10 @@ function WritePageContent() {
   }
 
   async function handleCancel() {
+    if (!window.confirm("Hủy chỉnh sửa và xóa bản tự lưu trên trình duyệt này?")) return;
+    setIsSaving("draft");
     await cleanupPendingAssets();
+    autosave.clearAfterSave();
     router.push("/dashboard");
   }
 
@@ -598,6 +667,7 @@ function WritePageContent() {
     }
 
     sessionAssetIdsRef.current.clear();
+    setUploadedIds([]);
     setEditingPostId(null);
     setTitle("");
     setExcerpt("");
@@ -619,6 +689,7 @@ function WritePageContent() {
     setToggles(defaultToggles);
     setSidebarOpen(defaultSidebarOpen);
     editor?.commands.clearContent();
+    setDocumentJson({ type: "doc", content: [{ type: "paragraph" }] });
   }
 
   function scrollToActionBar() {
@@ -831,6 +902,7 @@ function WritePageContent() {
   }
 
   async function handleSubmit(intent: SaveIntent) {
+    if (isSaving || !autosave.ready || autosave.backup) return;
     setNotice(null);
     const contentJson = editor?.getJSON() ?? null;
     const plainContent = toPlainPostContent(contentJson);
@@ -885,9 +957,9 @@ function WritePageContent() {
           },
         }),
       },
-    );
+    ).catch(() => null);
 
-    const result = (await response.json().catch(() => null)) as {
+    const result = (await response?.json().catch(() => null)) as {
       error?: string;
       post?: { slug: string; status: string };
       notification?: {
@@ -900,7 +972,7 @@ function WritePageContent() {
 
     setIsSaving(null);
 
-    if (!response.ok || !result?.post) {
+    if (!response?.ok || !result?.post) {
       setNotice({
         tone: "error",
         message: result?.error ?? "Không thể lưu bài viết.",
@@ -929,6 +1001,7 @@ function WritePageContent() {
       );
     }
 
+    autosave.clearAfterSave();
     resetEditorForm();
     setNotice(successNotice);
 
@@ -974,6 +1047,38 @@ function WritePageContent() {
     );
   }
 
+  if (editSlug && editLoadError && loadedEditSlug !== editSlug) {
+    return (
+      <section className="mx-auto my-10 max-w-md rounded-2xl border border-rose-100 bg-white p-6 text-center">
+        <p role="alert" className="text-sm text-rose-700">{editLoadError}</p>
+        <Link href="/dashboard" className="mt-4 inline-block text-sm font-medium text-[#64806f] underline">Về Dashboard</Link>
+      </section>
+    );
+  }
+
+  if (!autosave.ready) {
+    return <p className="px-4 py-12 text-center text-sm text-[#7a5a55]">Đang tải trình soạn thảo...</p>;
+  }
+
+  if (autosave.backup) {
+    return (
+      <section className="mx-auto my-10 max-w-lg rounded-[24px] border border-sage-100 bg-white p-6 shadow-sm">
+        <h1 className="font-serif text-2xl text-[#3a2520]">Khôi phục bản tự lưu?</h1>
+        <p className="mt-3 text-sm leading-6 text-[#7a5a55]">
+          Tìm thấy nội dung chưa lưu trên trình duyệt này từ {new Date(autosave.backup.savedAt).toLocaleString("vi-VN")}.
+          {" "}Khôi phục vào trình soạn thảo sẽ không tự đăng bài hay cập nhật blog.
+        </p>
+        {autosave.backup.data.title && <p className="mt-3 font-semibold text-[#3a2520]">{autosave.backup.data.title}</p>}
+        {(notice?.tone === "error" || autosave.error) && <p role="alert" className="mt-3 text-sm text-rose-700">{notice?.message ?? autosave.error}</p>}
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" className="rounded-full bg-[#64806f] px-5 py-2.5 text-sm font-semibold text-white" onClick={restoreDraft}>Khôi phục</button>
+          <button type="button" className="rounded-full border border-rose-100 px-4 py-2.5 text-sm text-[#9a6570]" onClick={() => { if (window.confirm("Xóa bản tự lưu chưa lưu này?")) autosave.discard(); }}>Bỏ bản tự lưu</button>
+          <Link href="/dashboard" className="px-2 py-2.5 text-sm text-[#64806f] underline">Về Dashboard</Link>
+        </div>
+      </section>
+    );
+  }
+
   const isSubscriberEmailEnabled = !editingPostId && publishMode !== "draft";
   const visibleToggleMeta = toggleMeta.filter(
     ({ key }) => key !== "emailSubscribers" || !editingPostId,
@@ -1001,24 +1106,21 @@ function WritePageContent() {
         </div>
 
         <div className="rounded-[24px] border border-sage-100 bg-sage-50/80 px-5 py-4 shadow-sm lg:justify-self-end">
-          <p className="font-medium text-base text-[#64806f]">
-            Chỉnh sửa lần cuối
+          <p className="font-medium text-base text-[#64806f]">Tự lưu trên trình duyệt</p>
+          <p role="status" className={`mt-1 text-sm ${autosave.error ? "text-rose-700" : "text-[#64806f]"}`}>
+            {autosave.error ?? (hasActiveUploads
+              ? "Đang tải ảnh — ảnh chưa tải xong sẽ không được khôi phục."
+              : autosave.savedAt
+                ? `Đã tự lưu lúc ${new Date(autosave.savedAt).toLocaleTimeString("vi-VN")}`
+                : "Sẵn sàng tự lưu khi bạn viết.")}
           </p>
-          <p className="mt-1 text-base text-[#7c9283]">
-            {new Intl.DateTimeFormat("vi-VN", {
-              day: "2-digit",
-              month: "2-digit",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            }).format(new Date())}
-          </p>
+          <p className="mt-1 text-xs text-[#7a5a55]">Dùng nút Lưu nháp để lưu lên blog.</p>
         </div>
       </header>
 
       {/* ── Main scrollable area ── */}
       <div className="mx-auto max-w-[1440px] px-3 py-4 sm:px-4 md:px-6 md:py-6">
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <fieldset disabled={isSaving !== null} className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           {/* ── Left: writing area ── */}
           <div className="min-w-0 space-y-5 xl:pr-2">
             {/* Toolbar */}
@@ -1282,8 +1384,7 @@ function WritePageContent() {
                   </p>
                 ) : (
                   <p className="text-[12px] italic text-[#8b7777]">
-                    Bài mới sẽ chỉ được lưu khi tài khoản admin xác nhận thao
-                    tác.
+                    Tự lưu chỉ trên trình duyệt này. Hãy lưu nháp để giữ bài viết trên blog.
                   </p>
                 )}
               </div>
@@ -1566,7 +1667,7 @@ function WritePageContent() {
               </div>
             </SidebarSection>
           </aside>
-        </div>
+        </fieldset>
       </div>
 
       {isPreviewOpen &&
