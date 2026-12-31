@@ -28,6 +28,8 @@ export type BlogPostSummary = {
 export type BlogPostDetail = BlogPostSummary & {
   content: string;
   contentJson: unknown;
+  seoTitle: string | null;
+  seoDescription: string | null;
   paragraphs: string[];
   sections: Array<{
     heading: string;
@@ -47,6 +49,8 @@ type PostRow = {
   summary: string | null;
   content: string | null;
   content_json?: unknown;
+  seo_title?: string | null;
+  seo_description?: string | null;
   thumbnail_url?: string | null;
   published_at: string | null;
   created_at: string | null;
@@ -125,15 +129,22 @@ export async function getLatestPostsByCategorySlugs(categorySlugs: string[]) {
 
 export async function getPostBySlug(slug: string) {
   const supabase = createClient();
-  const { data, error } = await supabase
-    .from("posts")
-    .select(
-      "id,title,slug,summary,content,content_json,thumbnail_url,published_at,created_at,tags,allow_comments,is_featured,featured_at,categories(name,slug)",
-    )
-    .eq("slug", slug)
-    .eq("status", "published")
-    .lte("published_at", new Date().toISOString())
-    .maybeSingle();
+  const now = new Date().toISOString();
+  const columns = "id,title,slug,summary,content,content_json,thumbnail_url,published_at,created_at,tags,allow_comments,is_featured,featured_at,categories(name,slug)";
+  function fetchPost(select: string) {
+    return supabase
+      .from("posts")
+      .select(select)
+      .eq("slug", slug)
+      .eq("status", "published")
+      .lte("published_at", now)
+      .maybeSingle();
+  }
+  let { data, error } = await fetchPost(`${columns},seo_title,seo_description`);
+  // Preserve existing public articles if the additive SEO migration has not run yet.
+  if (error?.code === "42703" || error?.code === "PGRST204") {
+    ({ data, error } = await fetchPost(columns));
+  }
 
   if (error) {
     console.error("[posts.detail]", error);
@@ -144,8 +155,8 @@ export async function getPostBySlug(slug: string) {
     return null;
   }
 
-  const [post] = await attachCommentCounts([data as PostRow]);
-  return toPostDetail(data as PostRow, post.commentCount);
+  const [post] = await attachCommentCounts([data as unknown as PostRow]);
+  return toPostDetail(data as unknown as PostRow, post.commentCount);
 }
 
 export async function getRelatedPosts(post: BlogPostSummary, limit = 3) {
@@ -321,6 +332,8 @@ function toPostDetail(post: PostRow, commentCount: number): BlogPostDetail {
     ...summary,
     content,
     contentJson: post.content_json ?? null,
+    seoTitle: post.seo_title ?? null,
+    seoDescription: post.seo_description ?? null,
     paragraphs: getIntroParagraphs(content),
     sections: getSections(content),
   };

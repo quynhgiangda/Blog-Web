@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { getSeoColumnUpdates, validateSeoFields } from "@/lib/post-seo";
 import { BLOG_CATEGORY_SLUGS, type BlogCategorySlug } from "@/constants/categories";
 import {
   hasUnresolvedImageSources,
@@ -16,6 +17,8 @@ type PublishMode = "draft" | "scheduled" | "published";
 type CreatePostPayload = {
   title?: string;
   excerpt?: string;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   content?: string;
   category?: BlogCategorySlug;
   publishMode?: PublishMode;
@@ -107,6 +110,7 @@ export async function POST(request: Request) {
       content: payload.content!.trim(),
       content_json: payload.contentJson ?? null,
       summary: payload.excerpt!.trim(),
+      ...getSeoColumnUpdates(payload),
       category_id: category.id,
       thumbnail_url: thumbnailUrl,
       tags,
@@ -259,6 +263,8 @@ function normalizeTags(tags: unknown) {
 
 function validatePayload(payload: CreatePostPayload | null) {
   if (!payload) return "Dữ liệu không hợp lệ.";
+  const seoError = validateSeoFields(payload);
+  if (seoError) return seoError;
   if (!payload.title?.trim()) return "Vui lòng nhập tiêu đề bài viết.";
   if (!payload.excerpt?.trim()) return "Vui lòng nhập tóm tắt bài viết.";
   if (!payload.content?.trim()) return "Vui lòng nhập nội dung bài viết.";
