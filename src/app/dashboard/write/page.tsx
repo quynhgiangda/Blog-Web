@@ -49,7 +49,8 @@ import { resolvePostSeo, SEO_TITLE_MAX_LENGTH, SEO_DESCRIPTION_MAX_LENGTH, SEO_T
 import TiptapLink from "@tiptap/extension-link";
 import { X } from "lucide-react";
 import { RichPostContent } from "@/components/blog/RichPostContent";
-import { BLOG_CATEGORIES, type BlogCategorySlug } from "@/constants/categories";
+import type { BlogCategorySlug } from "@/constants/categories";
+import { useCategoryOptions } from "@/lib/use-category-options";
 import { createClient } from "@/lib/supabase/client";
 import CustomSelect from "@/components/ui/CustomSelect";
 
@@ -60,11 +61,6 @@ const cormorant = Cormorant_Garamond({
   variable: "--font-cormorant",
   display: "swap",
 });
-
-const categoryOptions = BLOG_CATEGORIES.map((category) => ({
-  label: category.label,
-  value: category.slug,
-}));
 
 type PublishMode = "draft" | "scheduled" | "published";
 type ToggleKey = "comments" | "featured" | "emailSubscribers" | "showHomepage";
@@ -349,9 +345,9 @@ function WritePageContent() {
   const [adminId, setAdminId] = useState<string | null>(null);
   const [loadedEditSlug, setLoadedEditSlug] = useState<string | null>(null);
   const [editLoadError, setEditLoadError] = useState<string | null>(null);
-  const [category, setCategory] = useState<BlogCategorySlug>(
-    categoryOptions[0].value,
-  );
+  const { options: categoryOptions, loading: categoriesLoading, error: categoriesError } = useCategoryOptions();
+  const [chosenCategory, setCategory] = useState<BlogCategorySlug | null>(null);
+  const category = chosenCategory ?? categoryOptions[0]?.value ?? "";
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [authState, setAuthState] = useState<"loading" | "admin" | "forbidden">(
@@ -491,7 +487,7 @@ function WritePageContent() {
         setExcerpt(post.summary ?? "");
         setSeoTitle(post.seo_title ?? "");
         setSeoDescription(post.seo_description ?? "");
-        setCategory(postCategory?.slug ?? categoryOptions[0].value);
+        setCategory(postCategory?.slug ?? null);
         setPublishMode(post.status ?? "draft");
         setScheduledAt(toDatetimeLocalValue(post.published_at));
         setTags(post.tags ?? []);
@@ -566,7 +562,7 @@ function WritePageContent() {
     editor?.setEditable(isSaving === null, false);
   }, [editor, isSaving]);
 
-  const canOpenDraft = authState === "admin" && adminId && editor && (!editSlug || loadedEditSlug === editSlug);
+  const canOpenDraft = authState === "admin" && adminId && editor && !categoriesLoading && categoryOptions.length > 0 && (!editSlug || loadedEditSlug === editSlug);
   const autosave = useDraftRecovery(
     canOpenDraft ? draftKey(adminId, editSlug) : null,
     {
@@ -591,6 +587,10 @@ function WritePageContent() {
       if (typeof recovered.seoTitle === "string") setSeoTitle(recovered.seoTitle);
       if (typeof recovered.seoDescription === "string") setSeoDescription(recovered.seoDescription);
       setCategory(recovered.category);
+      if (!categoryOptions.some((option) => option.value === recovered.category)) {
+        setSidebarOpen((prev) => ({ ...prev, category: true }));
+        setNotice({ tone: "error", message: "Danh mục cũ không còn. Hãy chọn danh mục khác." });
+      }
       setTags(recovered.tags);
       setTagInput(recovered.tagInput);
       setPublishMode(recovered.publishMode);
@@ -697,7 +697,7 @@ function WritePageContent() {
     setInlineUploadCount(0);
     setIsDragging(false);
     setWordCount(0);
-    setCategory(categoryOptions[0].value);
+    setCategory(null);
     setTagInput("");
     setTags([]);
     setToggles(defaultToggles);
@@ -921,6 +921,11 @@ function WritePageContent() {
   async function handleSubmit(intent: SaveIntent) {
     if (isSaving || !autosave.ready || autosave.backup) return;
     setNotice(null);
+    if (!categoryOptions.some((option) => option.value === category)) {
+      setSidebarOpen((prev) => ({ ...prev, category: true }));
+      setNotice({ tone: "error", message: "Vui lòng chọn một danh mục đang tồn tại." });
+      return;
+    }
     const contentJson = editor?.getJSON() ?? null;
     const plainContent = toPlainPostContent(contentJson);
 
@@ -1075,6 +1080,14 @@ function WritePageContent() {
     );
   }
 
+  if (!categoriesLoading && !categoryOptions.length) {
+    return (
+      <section className="mx-auto my-10 max-w-md rounded-2xl border border-rose-100 bg-white p-6 text-center">
+        <p role="alert" className="text-sm text-rose-700">{categoriesError ? "Không thể tải danh mục. Vui lòng tải lại trang." : "Hãy tạo ít nhất một danh mục trước khi viết bài."}</p>
+        <Link href="/dashboard/categories" className="mt-4 inline-block text-sm text-[#64806f] underline">Quản lý danh mục</Link>
+      </section>
+    );
+  }
   if (!autosave.ready) {
     return <p className="px-4 py-12 text-center text-sm text-[#7a5a55]">Đang tải trình soạn thảo...</p>;
   }
@@ -1646,11 +1659,14 @@ function WritePageContent() {
                 <CustomSelect
                   options={categoryOptions}
                   value={category}
-                  onChange={(value) => setCategory(value as BlogCategorySlug)}
+                  placeholder="Chọn danh mục"
+                  onChange={(value) => setCategory(value)}
                   buttonClassName="rounded-[14px] border-transparent bg-[#2f2d2b] px-4 py-3 text-[14px] font-medium text-white shadow-none focus:border-rose-300"
                   panelClassName="rounded-[14px]"
                 />
               </div>
+
+              <Link href="/dashboard/categories" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs font-medium text-[#64806f] underline">Quản lý danh mục</Link>
 
               <label className="mt-4 block text-xs font-semibold uppercase tracking-[0.22em] text-[#a58f8f]">
                 Tags

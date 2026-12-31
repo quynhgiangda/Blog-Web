@@ -5,20 +5,16 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, Menu, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import AuthAvatarMenu from "@/components/auth/AuthAvatarMenu";
+import { useCategoryOptions } from "@/lib/use-category-options";
 
 const mainLinks = [
   { name: "Về mình", href: "/about" },
   { name: "Liên hệ", href: "/contact" },
 ];
 
-const postCategories = [
-  { name: "Yoga & Sức khỏe", href: "/category/yoga" },
-  { name: "Làm mẹ", href: "/category/parenting" },
-  { name: "Tài chính cá nhân", href: "/category/finance" },
-  { name: "Cuộc sống", href: "/category/life" },
-];
-
 export default function DynamicNavbar() {
+  const { options } = useCategoryOptions();
+  const postCategories = options.map(({ label, value }) => ({ name: label, href: `/category/${value}` }));
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();

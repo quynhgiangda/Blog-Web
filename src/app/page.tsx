@@ -1,11 +1,7 @@
 import PostCard from "@/components/blog/PostCard";
 import AutoRefresh from "@/components/common/AutoRefresh";
 import { SubscribeForm } from "@/components/forms/SubscribeForm";
-import {
-  BLOG_CATEGORY_SLUGS,
-  getBlogCategoryStyle,
-  type BlogCategorySlug,
-} from "@/constants/categories";
+import { getBlogCategoryStyle } from "@/constants/categories";
 import Link from "next/link";
 import {
   getCategoryOptions,
@@ -19,24 +15,13 @@ type HomePageProps = {
   searchParams?: Promise<{ cat?: string }>;
 };
 
-function isBlogCategorySlug(value: string): value is BlogCategorySlug {
-  return BLOG_CATEGORY_SLUGS.includes(value as BlogCategorySlug);
-}
-
 export default async function HomePage({ searchParams }: HomePageProps) {
   const params = await searchParams;
-  const categorySlug =
-    params?.cat && isBlogCategorySlug(params.cat) ? params.cat : undefined;
-  const [recentPosts, categories] = await Promise.all([
-    categorySlug
-      ? getPublishedPosts({
-          categorySlug,
-          limit: 4,
-          prioritizeFeatured: false,
-        })
-      : getLatestPostsByCategorySlugs(BLOG_CATEGORY_SLUGS),
-    getCategoryOptions(),
-  ]);
+  const categories = await getCategoryOptions();
+  const categorySlug = categories.find((category) => category.value === params?.cat)?.value;
+  const recentPosts = categorySlug
+    ? await getPublishedPosts({ categorySlug, limit: 4, prioritizeFeatured: false })
+    : await getLatestPostsByCategorySlugs(categories.map((category) => category.value));
 
   return (
     <div className="animate-bloom">
@@ -70,7 +55,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           Slowly becoming, beautifully blooming
         </p>
         <p className="mx-auto mt-2.5 max-w-[700px] font-sans text-base tracking-[0.5px] text-[#8a8a8a]">
-          Một trang nhật ký về yoga · parenting · tài chính cá nhân · cuộc sống
+          Một trang nhật ký về hành trình học hỏi, trưởng thành và tận hưởng cuộc sống
         </p>
       </section>
 
